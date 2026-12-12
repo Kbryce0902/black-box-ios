@@ -28,7 +28,7 @@ struct Recording: Codable, Identifiable {
     var tracks = [Track]()
 }
 
-struct Candidate: Identifiable {
+struct Candidate: Codable, Identifiable {
     var book: Recording
     var id: String { book.id }
     var magnet: String?

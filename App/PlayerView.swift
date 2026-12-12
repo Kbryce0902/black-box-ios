@@ -2,7 +2,6 @@ import SwiftUI
 
 struct NowPlaying: View {
     @EnvironmentObject private var player: Player
-    @Environment(\.dismiss) private var dismiss
     @State private var drag: Double?
     @State private var chapters = false
     var body: some View {
@@ -58,7 +57,14 @@ struct NowPlaying: View {
                         }
                     }.padding(.horizontal,24).padding(.bottom,24)
                 }.navigationTitle("Now Playing").navigationBarTitleDisplayMode(.inline)
-                 .toolbar { ToolbarItem(placement:.topBarLeading) { Button("Close") { dismiss() } } }
+                 .toolbar {
+                     ToolbarItem(placement:.topBarLeading) { HomeButton { player.goHome() } }
+                     ToolbarItemGroup(placement:.topBarTrailing) {
+                         if let item = player.activeCandidate { BookmarkButton(item:item) }
+                         Button { player.closePlayer() } label: { Image(systemName:"xmark") }
+                             .accessibilityLabel("Stop and close player")
+                     }
+                 }
                  .sheet(isPresented:$chapters) {
                      NavigationStack {
                          List {
@@ -86,9 +92,27 @@ struct NowPlaying: View {
                                      }
                                  }
                              }
-                         }.navigationTitle("Chapters").toolbar { Button("Done") { chapters = false } }
+                         }.navigationTitle("Chapters").toolbar {
+                             ToolbarItem(placement:.topBarLeading) {
+                                 HomeButton { chapters = false; player.goHome() }
+                             }
+                             ToolbarItem(placement:.topBarTrailing) { Button("Done") { chapters = false } }
+                         }
                      }
                  }
+            } else {
+                ContentUnavailableView {
+                    Label("Nothing playing",systemImage:"headphones")
+                } description: {
+                    Text("Choose a recording in Search or My Library.")
+                } actions: {
+                    if let recent = player.entries.first(where:{ !$0.finished }) {
+                        Button("Resume " + recent.book.title) { player.start(Candidate(book:recent.book)) }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    Button("Find a book") { player.goHome() }
+                }.navigationTitle("Player")
+                .toolbar { ToolbarItem(placement:.topBarLeading) { HomeButton { player.goHome() } } }
             }
         }
     }

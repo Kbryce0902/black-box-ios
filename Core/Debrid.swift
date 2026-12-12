@@ -152,3 +152,24 @@ struct Shelf {
         try JSONEncoder().encode(entries).write(to: url, options: .atomic)
     }
 }
+
+// Progress remains in the original shelf.json. Only an explicit bookmark
+// action writes here, including the source needed to play an unopened book.
+struct Bookmarks {
+    let url: URL
+    func read() throws -> [Candidate] {
+        guard FileManager.default.fileExists(atPath:url.path) else { return [] }
+        return try JSONDecoder().decode([Candidate].self, from:Data(contentsOf:url))
+    }
+    func toggle(_ item: Candidate) throws -> [Candidate] {
+        var saved = try read()
+        if saved.contains(where: { $0.id == item.id }) {
+            saved.removeAll { $0.id == item.id }
+        } else {
+            saved.insert(item,at:0)
+        }
+        try FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try JSONEncoder().encode(saved).write(to:url,options:.atomic)
+        return saved
+    }
+}

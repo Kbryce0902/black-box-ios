@@ -3,49 +3,157 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var player: Player
     var body: some View {
-        TabView {
-            SearchView().tabItem { Label("Search",systemImage:"magnifyingglass") }
-            NavigationStack {
-                List {
-                    if player.entries.isEmpty {
-                        ContentUnavailableView("Your library is empty",systemImage:"books.vertical",description:Text("Choose a recording and press Play to save it here."))
-                    }
-                    ForEach(player.entries) { entry in
-                        Button { player.start(Candidate(book:entry.book)) } label: {
-                            VStack(alignment:.leading,spacing:8) {
-                                BookRow(book:entry.book)
-                                if let chapter = entry.embeddedTitle { Text(chapter).font(.caption).lineLimit(1) }
-                                Text(entry.finished ? "Finished · Play again" : entry.trackID.isEmpty ? "Check preparation" : "Continue · Track \(entry.index + 1) · \(clock(entry.seconds))")
-                                    .font(.subheadline.weight(.medium))
-                            }
-                        }.swipeActions {
-                            Button("Remove",role:.destructive) { player.remove(entry.id) }
-                        }
-                    }
-                }.navigationTitle("My Library")
-            }.tabItem { Label("My Library",systemImage:"books.vertical") }
+        TabView(selection:$player.tab) {
+            SearchView().id(player.homeID)
+                .safeAreaInset(edge:.bottom,spacing:0) { MiniPlayer() }
+                .tabItem { Label("Search",systemImage:"magnifyingglass") }.tag(Player.Tab.search)
+            LibraryView()
+                .safeAreaInset(edge:.bottom,spacing:0) { MiniPlayer() }
+                .tabItem { Label("My Library",systemImage:"books.vertical") }.tag(Player.Tab.library)
+            NowPlaying()
+                .tabItem { Label("Player",systemImage:"play.circle") }.tag(Player.Tab.player)
         }
-        .safeAreaInset(edge:.bottom) {
-            if let item = player.current {
-                HStack {
-                    Button { player.showingPlayer = true } label: {
-                        HStack {
-                            Image(systemName:"waveform").font(.title2)
-                            VStack(alignment:.leading) {
-                                Text(item.book.title).lineLimit(1).bold().foregroundStyle(.primary)
-                                Text(player.status).lineLimit(1).font(.caption)
-                            }
-                            Spacer()
-                        }.contentShape(Rectangle())
+        .sheet(isPresented:$player.showingAccount) { AccountView() }
+    }
+}
+
+struct AppearanceMenu: View {
+    @AppStorage("appearance") private var appearance = "system"
+    var body: some View {
+        Menu {
+            Picker("Appearance",selection:$appearance) {
+                Label("System",systemImage:"iphone").tag("system")
+                Label("Light",systemImage:"sun.max").tag("light")
+                Label("Dark",systemImage:"moon").tag("dark")
+            }
+        } label: {
+            Image(systemName:"circle.lefthalf.filled")
+        }.accessibilityLabel("Appearance").accessibilityValue(appearance.capitalized)
+    }
+}
+
+struct HomeButton: View {
+    var action: () -> Void
+    var body: some View {
+        Button(action:action) {
+            HStack(spacing:5) { Image(systemName:"house"); Text("Home") }
+        }.accessibilityLabel("Home")
+    }
+}
+
+struct BookmarkButton: View {
+    @EnvironmentObject private var player: Player
+    let item: Candidate
+    var showText = false
+    var body: some View {
+        let saved = player.isBookmarked(item.id)
+        Button { player.toggleBookmark(item) } label: {
+            HStack(spacing:8) {
+                Image(systemName:saved ? "bookmark.fill" : "bookmark")
+                if showText { Text(saved ? "Bookmarked" : "Bookmark") }
+            }.frame(minWidth:40,minHeight:40).contentShape(Rectangle())
+        }
+        .accessibilityLabel(saved ? "Remove bookmark" : "Bookmark recording")
+        .accessibilityHint("Changes My Library and keeps your listening progress.")
+    }
+}
+
+struct MiniPlayer: View {
+    @EnvironmentObject private var player: Player
+    var body: some View {
+        if let item = player.current {
+            HStack(spacing:4) {
+                Button { player.tab = .player } label: {
+                    HStack(spacing:12) {
+                        Image(systemName:"waveform").font(.title2)
+                        VStack(alignment:.leading,spacing:2) {
+                            Text(item.book.title).lineLimit(1).font(.subheadline.bold()).foregroundStyle(Color.primary)
+                            Text(player.status).lineLimit(1).font(.caption)
+                        }
+                        Spacer(minLength:0)
+                    }.contentShape(Rectangle()).frame(minHeight:48)
+                }.accessibilityHint("Open player")
+                if player.ready {
+                    Button { player.toggle() } label: {
+                        Image(systemName:player.playing ? "pause.fill" : "play.fill").frame(width:44,height:44)
+                    }.accessibilityLabel(player.playing ? "Pause" : "Play")
+                }
+                Button { player.closePlayer() } label: {
+                    Image(systemName:"xmark").frame(width:44,height:44)
+                }.accessibilityLabel("Stop and close player")
+            }
+            .padding(.leading,18).padding(.trailing,6).padding(.vertical,5)
+            .background(.regularMaterial).overlay(alignment:.top) { Divider() }
+        }
+    }
+}
+
+struct LibraryView: View {
+    @EnvironmentObject private var player: Player
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(player.bookmarks) { item in
+                    let entry = player.entries.first { $0.id == item.id }
+                    HStack(spacing:6) {
+                        Button { player.start(item) } label: {
+                            VStack(alignment:.leading,spacing:6) {
+                                BookRow(book:entry?.book ?? item.book)
+                                if let entry { ProgressLabel(entry:entry) }
+                                else { Label("Play",systemImage:"play.fill").font(.subheadline) }
+                            }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        BookmarkButton(item:item).buttonStyle(.borderless)
+                    }.swipeActions {
+                        Button("Remove bookmark",role:.destructive) { player.toggleBookmark(item) }
                     }
-                    if player.ready {
-                        Button { player.toggle() } label: { Image(systemName:player.playing ? "pause.fill":"play.fill").frame(width:44,height:44) }
+                }
+            }
+            .overlay {
+                if player.bookmarks.isEmpty {
+                    ContentUnavailableView {
+                        Label("No bookmarks yet",systemImage:"bookmark")
+                    } description: {
+                        Text("Tap the bookmark on a recording or in the player to save it here.")
+                    } actions: {
+                        Button("Find a book") { player.goHome() }.buttonStyle(.borderedProminent)
                     }
-                }.padding(.horizontal,20).padding(.vertical,6).background(.regularMaterial)
+                }
+            }
+            .navigationTitle("My Library")
+            .toolbar {
+                ToolbarItem(placement:.topBarLeading) { HomeButton { player.goHome() } }
+                ToolbarItem(placement:.topBarTrailing) { AppearanceMenu() }
             }
         }
-        .sheet(isPresented:$player.showingPlayer) { NowPlaying() }
-        .sheet(isPresented:$player.showingAccount) { AccountView() }
+    }
+}
+
+struct ProgressLabel: View {
+    let entry: Entry
+    var body: some View {
+        if let chapter = entry.embeddedTitle { Text(chapter).font(.caption).lineLimit(1) }
+        Text(entry.finished ? "Finished · Play again" : entry.trackID.isEmpty ? "Check preparation" : "Continue · Track \(entry.index + 1) · \(clock(entry.seconds))")
+            .font(.subheadline.weight(.medium)).foregroundStyle(.tint)
+    }
+}
+
+struct HistoryView: View {
+    @EnvironmentObject private var player: Player
+    var body: some View {
+        List(player.entries) { entry in
+            let item = Candidate(book:entry.book)
+            HStack {
+                Button { player.start(item) } label: {
+                    VStack(alignment:.leading) {
+                        BookRow(book:entry.book)
+                        ProgressLabel(entry:entry)
+                    }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                BookmarkButton(item:item).buttonStyle(.borderless)
+            }
+        }.navigationTitle("Listening History")
+        .toolbar { ToolbarItem(placement:.topBarTrailing) { HomeButton { player.goHome() } } }
     }
 }
 

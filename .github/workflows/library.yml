@@ -48,9 +48,17 @@ jobs:
       - name: Install The Library
         timeout-minutes: 6
         run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" install
-      - name: Confirm chapter navigation and resume
+      - name: Check Home, bookmark persistence, removal, chapters and resume
         timeout-minutes: 5
         run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" chapters
       - name: Stream LibriVox and relaunch
         timeout-minutes: 10
         run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" live
+      - name: Check light Search and dark My Library
+        timeout-minutes: 3
+        run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" appearance
+      - uses: actions/upload-artifact@v6
+        with:
+          name: SimulatorScreens
+          path: Screens/
+          retention-days: 3

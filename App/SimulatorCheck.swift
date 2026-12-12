@@ -19,9 +19,34 @@ extension Player {
             throw Problem("Timed out · " + status)
         }
         do {
+            if args.contains("--appearance-test") {
+                guard let entry = entries.first else { throw Problem("No history for appearance check") }
+                UserDefaults.standard.set("light",forKey:"appearance")
+                goHome()
+                try await Task.sleep(nanoseconds:2_000_000_000)
+                record("light")
+                let signal = URL.documentsDirectory.appendingPathComponent("next-screen")
+                for _ in 0..<150 {
+                    if FileManager.default.fileExists(atPath:signal.path) { break }
+                    try await Task.sleep(nanoseconds:200_000_000)
+                }
+                if !isBookmarked(entry.id) { toggleBookmark(Candidate(book:entry.book)) }
+                UserDefaults.standard.set("dark",forKey:"appearance")
+                tab = .library
+                try await Task.sleep(nanoseconds:2_000_000_000)
+                record("dark")
+                return
+            }
             if args.contains("--resume") {
                 guard let entry = entries.first, abs(entry.seconds - 15.125) < 0.15 else {
                     throw Problem("Position did not survive app termination \(entries.first?.seconds ?? -1)")
+                }
+                if entry.id == "chapter-test" {
+                    guard isBookmarked(entry.id) else { throw Problem("Lost bookmark on relaunch") }
+                    toggleBookmark(Candidate(book:entry.book))
+                    guard !isBookmarked(entry.id), entries.first?.seconds == entry.seconds else {
+                        throw Problem("Removing a bookmark changed listening history")
+                    }
                 }
                 start(Candidate(book:entry.book))
                 try await waitForPlayback()
@@ -45,8 +70,15 @@ extension Player {
                 }
                 start(candidate)
                 try await waitForPlayback()
+                guard tab == .player else { throw Problem("Play did not open the Player tab") }
+                goHome()
+                guard tab == .search, playing, current?.id == candidate.id else { throw Problem("Home interrupted playback") }
+                tab = .player
                 pause()
                 if args.contains("--chapters") {
+                    guard !isBookmarked(candidate.id) else { throw Problem("Playback auto-bookmarked a recording") }
+                    toggleBookmark(candidate)
+                    guard isBookmarked(candidate.id) else { throw Problem("Bookmark missing") }
                     for _ in 0..<50 {
                         if markers.count == 3 { break }
                         try await Task.sleep(nanoseconds:100_000_000)

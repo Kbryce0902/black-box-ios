@@ -18,7 +18,11 @@ import UIKit
     @Published var speed = 1.0 {
         didSet { if playing { audio.rate = Float(speed) }; publish() }
     }
-    @Published var showingPlayer = false
+    enum Tab: Hashable { case search, library, player }
+    @Published var tab: Tab = .search
+    @Published var homeID = UUID()
+    @Published private(set) var bookmarks = [Candidate]()
+    private let savedBooks = Bookmarks(url: URL.applicationSupportDirectory.appendingPathComponent("bookmarks.json"))
     @Published var showingAccount = false
     @Published var connected = !Vault.token().isEmpty
 
@@ -49,6 +53,8 @@ import UIKit
     init() {
         do { entries = try shelf.read() }
         catch { readable = false; storageError = "Couldn’t open saved progress. The original file has been preserved." }
+        do { bookmarks = try savedBooks.read() }
+        catch { storageError = "Couldn’t open your bookmarks. The original file has been preserved." }
         remoteControls()
         let nc = NotificationCenter.default
         nc.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)
@@ -107,15 +113,35 @@ import UIKit
         write()
     }
 
-    func remove(_ id: String) {
-        if current?.id == id {
-            reset()
-            current = nil
-            pending = nil
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        }
-        entries.removeAll { $0.id == id }
-        write()
+    var activeCandidate: Candidate? {
+        guard let item = current else { return nil }
+        var source = pending ?? Candidate(book:item.book)
+        source.book = item.book
+        return source
+    }
+
+    func isBookmarked(_ id: String) -> Bool {
+        bookmarks.contains { $0.id == id }
+    }
+
+    func toggleBookmark(_ candidate: Candidate) {
+        do { bookmarks = try savedBooks.toggle(candidate) }
+        catch { storageError = "Couldn’t save this bookmark change. Your listening position is separate." }
+    }
+
+    func goHome() {
+        homeID = UUID()
+        tab = .search
+    }
+
+    func closePlayer() {
+        save()
+        reset()
+        current = nil
+        pending = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
+        if tab == .player { goHome() }
     }
 
     private func reset() {
@@ -135,6 +161,11 @@ import UIKit
     }
 
     func start(_ candidate: Candidate) {
+        if current?.id == candidate.id, current?.finished == false, failure == nil {
+            tab = .player
+            if ready && !playing { play() }
+            return
+        }
         save()
         reset()
         pending = candidate
@@ -142,7 +173,7 @@ import UIKit
         if item.finished { item = Entry(book:item.book) }
         current = item
         elapsed = item.seconds
-        showingPlayer = true
+        tab = .player
         open()
     }
 

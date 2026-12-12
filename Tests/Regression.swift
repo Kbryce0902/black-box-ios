@@ -78,6 +78,21 @@ import FoundationNetworking
         try shelf.write([entry])
         let restored = try shelf.read()[0]
         precondition(restored.seconds == 15.125 && restored.positions["2"] == 35.5)
+        let bookmarks = Bookmarks(url:shelf.url.appendingPathExtension("bookmarks"))
+        defer { try? FileManager.default.removeItem(at:bookmarks.url) }
+        let original = try bookmarks.read()
+        precondition(original.isEmpty)
+        _ = try bookmarks.toggle(candidate)
+        let file = Candidate(book:Recording(id:"file-test",title:"Imported",source:"Files"),torrent:Data("example".utf8))
+        _ = try bookmarks.toggle(file)
+        try shelf.write([restored])
+        let list = try bookmarks.read()
+        precondition(list.count == 2 && list[0].torrent == file.torrent && list[1].magnet == candidate.magnet)
+        _ = try bookmarks.toggle(candidate)
+        let remaining = try bookmarks.read()
+        let unchanged = try shelf.read()[0]
+        precondition(remaining.count == 1 && remaining[0].id == file.id && unchanged.seconds == 15.125)
+        print("PASS · legacy progress stays separate, bookmark imports survive reload and removal preserves progress")
         let refreshed = try await rd.prepare(id) { _ in }
         let second = try await rd.unrestricted(refreshed.ordered()[restored.index].1)
         precondition(first != second)

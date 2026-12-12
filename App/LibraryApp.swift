@@ -1,6 +1,7 @@
 import SwiftUI
 
 @main struct LibraryApp: App {
+    @AppStorage("appearance") private var appearance = "system"
     @StateObject private var player = Player()
     @Environment(\.scenePhase) private var phase
     var body: some Scene {
@@ -9,7 +10,12 @@ import SwiftUI
                 #if targetEnvironment(simulator) && DEBUG
                 .task { await player.simulatorCheck() }
                 #endif
-                .tint(Color(red:0.05,green:0.58,blue:0.55))
+                .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
+                .tint(Color(uiColor: UIColor { traits in
+                    traits.userInterfaceStyle == .dark
+                    ? UIColor(red:0.36,green:0.86,blue:0.79,alpha:1)
+                    : UIColor(red:0.0,green:0.42,blue:0.40,alpha:1)
+                }))
                 .onChange(of:phase) { _, new in if new != .active { player.save() } }
                 .alert("Progress",isPresented:Binding(get:{player.storageError != nil},set:{if !$0 {player.storageError = nil}})) {
                     Button("OK") { player.storageError = nil }

@@ -15,6 +15,8 @@ struct SearchView: View {
     @State private var paste = false
     @State private var uri = ""
     @State private var selected: Candidate?
+    @State private var queuedPlay: Candidate?
+    @State private var returnHome = false
     @State private var issue: String?
     var body: some View {
         NavigationStack {
@@ -31,9 +33,13 @@ struct SearchView: View {
                         Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
                         TextField(source == 0 ? "Title or author" : (byAuthor ? "Author surname":"Book title"),text:$query)
                             .submitLabel(.search).onSubmit { lookup() }.autocorrectionDisabled()
+                        if !query.isEmpty {
+                            Button { query = ""; clear() } label: { Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary) }
+                                .accessibilityLabel("Clear search")
+                        }
                         Button { lookup() } label: { Image(systemName:"arrow.right.circle.fill").font(.title2) }.accessibilityLabel("Search")
                             .disabled(query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                    }
+                    }.buttonStyle(.borderless)
                 }
                 Section {
                     HStack {
@@ -53,7 +59,16 @@ struct SearchView: View {
                 } else if !loading && message.isEmpty {
                     if let entry = player.entries.first(where:{ !$0.finished }) {
                         Section("Continue Listening") {
-                            Button { player.start(Candidate(book:entry.book)) } label: { BookRow(book:entry.book) }
+                            HStack {
+                                let item = Candidate(book:entry.book)
+                                Button { player.start(item) } label: {
+                                    VStack(alignment:.leading) {
+                                        BookRow(book:entry.book)
+                                        ProgressLabel(entry:entry)
+                                    }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                                BookmarkButton(item:item).buttonStyle(.borderless)
+                            }
                         }
                     } else {
                         Section("Try a classic") {
@@ -67,8 +82,12 @@ struct SearchView: View {
                         }
                     }
                 }
-            }.navigationTitle("Search")
+                if !player.entries.isEmpty {
+                    NavigationLink { HistoryView() } label: { Label("Listening History",systemImage:"clock.arrow.circlepath") }
+                }
+            }.navigationTitle("Search").scrollDismissesKeyboard(.immediately)
             .toolbar {
+                ToolbarItem(placement:.topBarLeading) { AppearanceMenu() }
                 ToolbarItem(placement:.topBarTrailing) {
                     Button { player.showingAccount = true } label: {
                         Label(player.connected ? "Connected":"Connect",systemImage:player.connected ? "person.crop.circle.badge.checkmark":"person.crop.circle")
@@ -77,14 +96,22 @@ struct SearchView: View {
             }
             .onChange(of:source) { _,_ in clear() }
             .onChange(of:byAuthor) { _,_ in clear() }
-            .sheet(item:$selected) { candidate in
-                Preview(candidate:candidate) { item in
-                    selected = nil
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds:350_000_000)
-                        player.start(item)
-                    }
+            .sheet(item:$selected,onDismiss:{
+                if returnHome {
+                    returnHome = false
+                    player.goHome()
+                } else if let item = queuedPlay {
+                    queuedPlay = nil
+                    player.start(item)
                 }
+            }) { candidate in
+                Preview(candidate:candidate,home:{
+                    returnHome = true
+                    selected = nil
+                }) { item in
+                    queuedPlay = item
+                    selected = nil
+                }.presentationDragIndicator(.visible)
             }
             .alert("Paste a magnet",isPresented:$paste) {
                 TextField("magnet:?xt=urn:btih:…",text:$uri).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -145,6 +172,7 @@ struct Preview: View {
     @EnvironmentObject private var player: Player
     @Environment(\.dismiss) private var dismiss
     let candidate: Candidate
+    let home: () -> Void
     let start: (Candidate)->Void
     @State private var resolved: Candidate?
     @State private var issue: String?
@@ -156,7 +184,7 @@ struct Preview: View {
                 let book = resolved?.book ?? candidate.book
                 Section {
                     BookRow(book:book)
-                    if !book.narrator.isEmpty { Text("Read by " + book.narrator).font(.subheadline) }
+                    if let resolved { BookmarkButton(item:resolved,showText:true).buttonStyle(.borderless) }
                     if !book.tracks.isEmpty { Text("\(book.tracks.count) tracks · Direct playback") }
                 }
                 if let issue {
@@ -178,7 +206,10 @@ struct Preview: View {
                     }
                 } else { ProgressView("Checking recording…") }
             }.navigationTitle("Recording").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Close") { dismiss() } }
+            .toolbar {
+                ToolbarItem(placement:.topBarLeading) { HomeButton(action:home) }
+                ToolbarItem(placement:.topBarTrailing) { Button("Back") { dismiss() } }
+            }
             .sheet(isPresented:$account) { AccountView() }
             .task(id:retry) {
                 issue = nil
