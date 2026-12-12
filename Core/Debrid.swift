@@ -126,12 +126,15 @@ struct Entry: Codable, Identifiable {
     var book: Recording
     var trackID = ""
     var positions: [String:Double] = [:]
+    var embeddedPositions: [String:Double]? = nil
+    var embeddedTitle: String?
     var finished = false
     var id: String { book.id }
     var index: Int { book.tracks.firstIndex { $0.id == trackID } ?? 0 }
     var seconds: Double { positions[trackID] ?? 0 }
     mutating func mark(_ id: String, _ seconds: Double) {
         guard seconds.isFinite && seconds >= 0 else { return }
+        if trackID != id { embeddedTitle = nil }
         trackID = id
         positions[id] = seconds
         finished = false

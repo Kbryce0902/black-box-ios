@@ -24,7 +24,7 @@ jobs:
         if: hashFiles('TheLibrary.xcodeproj/project.pbxproj') != ''
         run: bash Tests/build.sh
       - uses: actions/upload-artifact@v6
-        if: hashFiles('TheLibrary-unsigned.ipa') != ''
+        if: always() && hashFiles('TheLibrary-unsigned.ipa') != ''
         with:
           name: TheLibrary-unsigned
           path: TheLibrary-unsigned.ipa

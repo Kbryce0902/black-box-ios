@@ -2,6 +2,7 @@
 set -euo pipefail
 out=$1
 device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin)["devices"]; print(next(d["udid"] for os in sorted(data,reverse=True) if "iOS-27" in os for d in data[os] if d["name"].startswith("iPhone")))')
+xcrun simctl list devices | grep "$device"
 echo "Using iOS 27 simulator $device"
 xcrun simctl boot "$device"
 xcodebuild -quiet -project TheLibrary.xcodeproj -target TheLibrary -configuration Debug -sdk iphonesimulator ARCHS=arm64 ONLY_ACTIVE_ARCH=YES SYMROOT="$out/sim" OBJROOT="$out/simbuild" build
@@ -10,6 +11,7 @@ id=com.kbryce.thelibrary
 xcrun simctl install "$device" "$out/sim/Debug-iphonesimulator/TheLibrary.app"
 dir="$(xcrun simctl get_app_container "$device" "$id" data)/Documents"
 mkdir -p "$dir"
+base64 -D -i Tests/Chapters.m4b.base64 -o "$dir/chapters.m4b"
 python3 - "$dir/sample.wav" <<'PY'
 import wave,sys,math,struct
 with wave.open(sys.argv[1],'wb') as w:
@@ -36,3 +38,5 @@ else
   run_check --resume
   echo "PASS · local audio playback and relaunch"
 fi
+run_check --chapters
+run_check --resume

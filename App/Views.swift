@@ -14,6 +14,7 @@ struct RootView: View {
                         Button { player.start(Candidate(book:entry.book)) } label: {
                             VStack(alignment:.leading,spacing:8) {
                                 BookRow(book:entry.book)
+                                if let chapter = entry.embeddedTitle { Text(chapter).font(.caption).lineLimit(1) }
                                 Text(entry.finished ? "Finished · Play again" : entry.trackID.isEmpty ? "Check preparation" : "Continue · Track \(entry.index + 1) · \(clock(entry.seconds))")
                                     .font(.subheadline.weight(.medium))
                             }

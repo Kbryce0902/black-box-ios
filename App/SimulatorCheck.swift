@@ -31,7 +31,10 @@ extension Player {
                 record("PASS · restored \(entry.seconds)s and advanced to \(elapsed)s after relaunch")
             } else {
                 let candidate: Candidate
-                if args.contains("--local") {
+                if args.contains("--chapters") {
+                    let track = Track(id:"m4b",title:"Fixture",direct:URL.documentsDirectory.appendingPathComponent("chapters.m4b"))
+                    candidate = Candidate(book:Recording(id:"chapter-test",title:"Embedded chapters",source:"LibriVox",format:"M4B",tracks:[track]))
+                } else if args.contains("--local") {
                     let url = URL.documentsDirectory.appendingPathComponent("sample.wav")
                     let track = Track(id:"1",title:"Test audio",direct:url)
                     candidate = Candidate(book:Recording(id:"test",title:"Local fixture",source:"LibriVox",tracks:[track]))
@@ -43,6 +46,16 @@ extension Player {
                 start(candidate)
                 try await waitForPlayback()
                 pause()
+                if args.contains("--chapters") {
+                    for _ in 0..<50 {
+                        if markers.count == 3 { break }
+                        try await Task.sleep(nanoseconds:100_000_000)
+                    }
+                    guard markers.count == 3 else { throw Problem("Missing M4B chapter markers") }
+                    advance(1)
+                    try await Task.sleep(nanoseconds:600_000_000)
+                    guard markerIndex == 1, abs(elapsed - 10) < 0.15 else { throw Problem("Chapter navigation failed") }
+                }
                 seek(15.125)
                 try await Task.sleep(nanoseconds:2_000_000_000)
                 save()

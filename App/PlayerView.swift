@@ -65,7 +65,7 @@ struct NowPlaying: View {
                              if !player.markers.isEmpty {
                                  Section("In this file") {
                                      ForEach(player.markers) { mark in
-                                         Button { player.seek(mark.start); chapters = false } label: {
+                                         Button { player.chooseMarker(mark); chapters = false } label: {
                                              VStack(alignment:.leading) { Text(mark.title); Text(clock(mark.start)).font(.caption) }
                                          }
                                      }

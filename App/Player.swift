@@ -40,6 +40,8 @@ struct Marker: Identifiable {
     private var lastMoved = Date()
     private var renewed = false
     private var lastSave = 0.0
+    private var openedAt = Date()
+    private var seekToken = UUID()
     private var resumeAfterInterruption = false
     private var readable = true
 
@@ -92,11 +94,17 @@ struct Marker: Identifiable {
 
     func save() {
         guard var item = current else { return }
-        if ready && !seeking && !item.finished {
+        if ready && !seeking && !item.finished && audio.currentItem?.status == .readyToPlay {
             let value = audio.currentTime().seconds
             if value.isFinite && value >= 0 { elapsed = value }
         }
         if !item.trackID.isEmpty && !item.finished { item.mark(item.trackID,elapsed) }
+        if markers.indices.contains(markerIndex) && !item.finished {
+            let mark = markers[markerIndex]
+            item.embeddedTitle = mark.title
+            if item.embeddedPositions == nil { item.embeddedPositions = [:] }
+            item.embeddedPositions?[item.trackID + "/" + String(mark.start)] = elapsed
+        }
         if item.book.torrentID == nil && item.book.tracks.isEmpty { return }
         current = item
         entries.removeAll { $0.id == item.id }
@@ -149,10 +157,24 @@ struct Marker: Identifiable {
         guard var entry = current else { return }
         let run = generation
         let candidate = pending
+        let extend = current?.book.torrentID != nil || refresh || UIApplication.shared.applicationState != .active
         renewed = refresh
         status = refresh ? "Refreshing playback link…" : "Preparing…"
         load = Task { [weak self] in
             guard let self else { return }
+            // Keep the handoff to the next track alive while the phone is locked.
+            var background: UIBackgroundTaskIdentifier = .invalid
+            if extend {
+                background = UIApplication.shared.beginBackgroundTask(withName:"Open chapter") {
+                    if background != .invalid {
+                        UIApplication.shared.endBackgroundTask(background)
+                        background = .invalid
+                    }
+                }
+            }
+            defer {
+                if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
+            }
             var loadingAudio = false
             do {
                 var links = [String:String]()
@@ -217,6 +239,7 @@ struct Marker: Identifiable {
                     guard ok else { throw Problem("Couldn’t restore the listening position.") }
                 }
                 try Task.checkCancellation()
+                openedAt = Date()
                 ready = true
                 play()
                 observe(run)
@@ -261,6 +284,7 @@ struct Marker: Identifiable {
                     let prior = self.markerIndex
                     self.elapsed = value
                     self.lastMoved = Date()
+                    if Date().timeIntervalSince(self.openedAt) > 30 { self.renewed = false }
                     if abs(value-self.lastSave) >= 2 { self.save() }
                     if prior != self.markerIndex { self.publish(); self.save() }
                     self.status = "Playing"
@@ -302,10 +326,13 @@ struct Marker: Identifiable {
         let run = generation
         elapsed = max(0,min(offset,duration > 0 ? duration : offset))
         seeking = true
+        seekToken = UUID()
+        let seekID = seekToken
         save()
         audio.seek(to: CMTime(seconds:elapsed,preferredTimescale:60000),toleranceBefore:.zero,toleranceAfter:.zero) { [weak self] done in
             Task { @MainActor in
-                guard let self, self.generation == run, done else { return }
+                guard let self, self.generation == run, self.seekToken == seekID else { return }
+                if !done { self.recover(); return }
                 self.seeking = false
                 self.lastMoved = Date()
                 self.save()
@@ -320,6 +347,12 @@ struct Marker: Identifiable {
         elapsed = resume ? (current?.positions[id] ?? 0) : 0
         current?.mark(id,elapsed)
         open()
+    }
+    func chooseMarker(_ mark: Marker) {
+        guard let item = current else { return }
+        let key = item.trackID + "/" + String(mark.start)
+        let previous = item.embeddedPositions?[key]
+        seek(markers[markerIndex].id == mark.id ? mark.start : (previous ?? mark.start))
     }
     func advance(_ delta: Int) {
         guard let item = current, ready else { return }
