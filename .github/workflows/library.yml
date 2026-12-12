@@ -28,6 +28,17 @@ jobs:
           name: TheLibrary-unsigned
           path: TheLibrary-unsigned.ipa
           retention-days: 14
+  playback:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Show runtime
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available
       - name: Compile simulator target
         timeout-minutes: 5
         run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" build
