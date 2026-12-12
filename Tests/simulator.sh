@@ -59,6 +59,7 @@ if [[ "$phase" == "appearance" ]]; then
   done
   xcrun simctl terminate "$device" "$id" || true
 elif [[ "$phase" == "chapters" ]]; then
+  run_check --collection
   run_check --chapters
   run_check --resume
 elif run_check && run_check --resume; then

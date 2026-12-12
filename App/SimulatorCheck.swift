@@ -19,6 +19,70 @@ extension Player {
             throw Problem("Timed out · " + status)
         }
         do {
+            if args.contains("--collection") {
+                var selections = 0
+                var requests = 0
+                let parent = """
+                {"status":"downloaded","hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "files":[{"id":2,"path":"/Volume 2.m4b","selected":1},{"id":1,"path":"/Volume 1.m4b","selected":1}],
+                "links":["group"]}
+                """
+                var stub = Debrid(token:"simulated",transport:{ request in
+                    let url = request.url!
+                    var code = 200
+                    let json: String
+                    switch url.path {
+                    case "/rest/1.0/torrents/info/ROOT": json = parent
+                    case "/rest/1.0/torrents/addMagnet":
+                        requests += 1
+                        code = 201
+                        json = #"{"id":"SECOND"}"#
+                    case "/rest/1.0/torrents/info/SECOND":
+                        if selections == 0 {
+                            json = #"{"status":"waiting_files_selection","files":[{"id":2,"path":"/Volume 2.m4b","selected":0}]}"#
+                        } else {
+                            json = #"{"status":"downloaded","files":[{"id":2,"path":"/Volume 2.m4b","selected":1}],"links":["second"]}"#
+                        }
+                    case "/rest/1.0/torrents/selectFiles/SECOND":
+                        guard request.httpBody == Data("files=2".utf8) else { throw Problem("Wrong volume selected") }
+                        selections += 1
+                        code = 204
+                        json = ""
+                    case "/rest/1.0/unrestrict/link":
+                        guard request.httpBody == Data("link=second".utf8) else { throw Problem("Wrong link opened") }
+                        json = #"{"download":"https://example.org/two.m4b","filename":"Volume 2.m4b"}"#
+                    default: throw Problem("Unexpected service call")
+                    }
+                    return (Data(json.utf8),HTTPURLResponse(url:url,statusCode:code,httpVersion:nil,headerFields:nil)!)
+                })
+                stub.delay = 0
+                simulatedDebrid = stub
+                simulatedAudio = URL.documentsDirectory.appendingPathComponent("chapters.m4b")
+                let fixture = Candidate(book:Recording(id:"test-group",title:"Volume set",source:"Files",torrentID:"ROOT"))
+                start(fixture)
+                for _ in 0..<100 {
+                    if choosingFile || failure != nil { break }
+                    try await Task.sleep(nanoseconds:100_000_000)
+                }
+                guard choosingFile, current?.book.tracks.map(\.id) == ["1","2"], requests == 0 else {
+                    throw Problem(failure ?? "Expected an audio file picker before submission")
+                }
+                jump(1)
+                try await waitForPlayback()
+                pause()
+                guard current?.individualTransfers?["2"] == "SECOND", current?.book.torrentID == "ROOT" else {
+                    throw Problem("Transfer identity lost")
+                }
+                closePlayer()
+                start(fixture)
+                try await waitForPlayback()
+                guard requests == 1, selections == 1, current?.trackID == "2" else {
+                    throw Problem("Duplicate transfer or wrong file after reopening")
+                }
+                pause()
+                record("PASS · grouped picker, individual selection, AVPlayer and transfer reuse with simulated RD and local M4B")
+                return
+            }
             if args.contains("--appearance-test") {
                 guard let entry = entries.first else { throw Problem("No history for appearance check") }
                 UserDefaults.standard.set("light",forKey:"appearance")

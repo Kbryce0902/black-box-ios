@@ -48,7 +48,7 @@ jobs:
       - name: Install The Library
         timeout-minutes: 6
         run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" install
-      - name: Check Home, bookmark persistence, removal, chapters and resume
+      - name: Check grouped selection, transfer reuse, bookmarks, chapters and resume
         timeout-minutes: 5
         run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" chapters
       - name: Stream LibriVox and relaunch

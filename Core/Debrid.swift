@@ -8,6 +8,12 @@ struct Transfer: Decodable {
         let id: Int
         let path: String
         let selected: Int
+        let bytes: Int64?
+        var name: String { (path as NSString).lastPathComponent }
+        var track: Track {
+            let label = (path as NSString).deletingPathExtension.split(separator:"/").suffix(2).joined(separator:" / ")
+            return Track(id:String(id), title:label)
+        }
         var audio: Bool {
             ["mp3","m4b","m4a","aac","wav","aiff","flac"].contains((path as NSString).pathExtension.lowercased())
             && !path.contains("/__MACOSX/") && !(path as NSString).lastPathComponent.hasPrefix("._")
@@ -20,20 +26,52 @@ struct Transfer: Decodable {
     let filename: String?
     var audioIDs: String { (files ?? []).filter(\.audio).map { String($0.id) }.joined(separator: ",") }
 
-    func ordered() throws -> [(Track,String)] {
-        let chosen = (files ?? []).filter { $0.selected == 1 }
-        guard let links, !chosen.isEmpty, chosen.count == links.count else {
-            throw Problem("Real-Debrid grouped or split these files. Choose a recording with individual audio links.")
-        }
-        // Link order corresponds to selected files, before numeric sorting.
-        let pairs = zip(chosen, links).filter { $0.0.audio }.sorted { a,b in
-            a.0.path.compare(b.0.path, options: [.numeric, .caseInsensitive], locale: Locale(identifier:"en_US_POSIX")) == .orderedAscending
-        }
-        guard !pairs.isEmpty else { throw Problem("This torrent contains no supported audio files.") }
-        return pairs.map { file, link in
-            (Track(id: String(file.id), title: (file.path as NSString).deletingPathExtension.split(separator: "/").suffix(2).joined(separator: " / ")), link)
+    let hash: String?
+    var selected: [File] { (files ?? []).filter { $0.selected == 1 } }
+
+    // Keep the full playlist even if a single host link covers the entire pack.
+    var audioFiles: [File] {
+        let subset = selected.filter(\.audio)
+        return (subset.isEmpty ? (files ?? []).filter(\.audio) : subset).sorted { a,b in
+            let order = a.path.compare(b.path, options:[.numeric,.caseInsensitive],locale:Locale(identifier:"en_US_POSIX"))
+            return order == .orderedSame ? a.id < b.id : order == .orderedAscending
         }
     }
+
+    func individualLink(for file: File) -> String? {
+        // Preserve the service's original selection order when associating links.
+        let chosen = selected
+        guard let links, chosen.count == links.count,
+              let pos = chosen.firstIndex(where:{ $0.id == file.id && $0.path == file.path }),
+              !links[pos].isEmpty, !links[pos].containsArchiveSuffix else { return nil }
+        return links[pos]
+    }
+
+    func match(_ wanted: File) throws -> File {
+        let matches = (files ?? []).filter { $0.path == wanted.path && $0.audio &&
+            ($0.bytes == nil || wanted.bytes == nil || $0.bytes == wanted.bytes) }
+        guard matches.count == 1, let match = matches.first else {
+            throw Problem("The requested audio file couldn’t be identified in the new transfer. Choose a different file.")
+        }
+        return match
+    }
+}
+
+private extension String {
+    var containsArchiveSuffix: Bool {
+        let name = (URL(string:self)?.lastPathComponent ?? self).lowercased()
+        return name.range(of:#"\.(rar|zip|7z|r[0-9]{2}|[0-9]{3})$"#,options:.regularExpression) != nil
+    }
+}
+
+private struct ArchiveResponse: LocalizedError {
+    var errorDescription: String? {
+        "Real-Debrid returned an archive even for this individual file. Try another file or recording."
+    }
+}
+
+private struct MissingTransfer: LocalizedError {
+    var errorDescription: String? { "Real-Debrid couldn’t find this transfer. Try a new recording." }
 }
 
 struct Debrid {
@@ -63,7 +101,7 @@ struct Debrid {
         case 200..<300: return data
         case 401: throw Problem("Real-Debrid rejected the token. Reconnect in Search.")
         case 403: throw Problem("Real-Debrid denied access. Check premium status and file availability.")
-        case 404: throw Problem("Real-Debrid couldn’t find this transfer. Reimport the recording.")
+        case 404: throw MissingTransfer()
         case 429: throw Problem("Real-Debrid is rate limiting requests. Wait a minute and retry.")
         default:
             let info = try? JSONSerialization.jsonObject(with: data) as? [String:Any]
@@ -87,7 +125,7 @@ struct Debrid {
         return try JSONDecoder().decode(Added.self, from: response).id
     }
 
-    func prepare(_ id: String, report: @escaping (String) async -> Void) async throws -> Transfer {
+    func prepare(_ id: String, only wanted: Transfer.File? = nil, report: @escaping (String) async -> Void) async throws -> Transfer {
         var sentSelection = false
         for _ in 0..<225 {
             let payload = try await send("torrents/info/" + id.encoded)
@@ -98,8 +136,11 @@ struct Debrid {
             case "magnet_error","error","virus","dead": throw Problem("Real-Debrid stopped this torrent · " + name)
             case "waiting_files_selection":
                 if !sentSelection {
-                    guard !info.audioIDs.isEmpty else { throw Problem("No playable audio. Compressed archives can’t be streamed.") }
-                    _ = try await send("torrents/selectFiles/" + id.encoded, field: "files=" + info.audioIDs.encoded)
+                    let selection: String
+                    if let wanted { selection = String(try info.match(wanted).id) }
+                    else { selection = info.audioIDs }
+                    guard !selection.isEmpty else { throw Problem("No playable audio. Compressed archives can’t be streamed.") }
+                    _ = try await send("torrents/selectFiles/" + id.encoded, field: "files=" + selection.encoded)
                     sentSelection = true
                 }
             case "downloaded":
@@ -111,12 +152,66 @@ struct Debrid {
         throw Problem("Still preparing at Real-Debrid. Retry later to check this transfer.")
     }
 
+    // A new selection is a separate RD transfer. Never change or remove
+    // the original, and never submit the whole playlist in a retry loop.
+    func playbackURL(parent: Transfer, parentID: String, file: Transfer.File,
+                     source: Candidate, savedID: String?,
+                     remember: (String) async -> Void,
+                     report: @escaping (String) async -> Void) async throws -> URL {
+        if savedID == nil, let direct = parent.individualLink(for:file) {
+            do { return try await unrestricted(direct) }
+            catch is ArchiveResponse { /* Try a new single-file selection below. */ }
+        }
+        if parent.selected.count == 1, parent.selected.first?.id == file.id {
+            throw Problem("Real-Debrid returned an archive or split parts for this individual file. Choose another file or recording.")
+        }
+        var childID = savedID
+        for _ in 0..<2 {
+            try Task.checkCancellation()
+            let reused = childID != nil
+            if childID == nil {
+                await report("Requesting only " + file.name)
+                let selection: Candidate
+                if source.magnet != nil || source.torrent != nil {
+                    selection = source
+                } else if let hash = parent.hash, hash.range(of:#"(?i)^[0-9a-f]{40}$"#,options:.regularExpression) != nil {
+                    selection = try Candidate.pasted("magnet:?xt=urn:btih:" + hash)
+                } else if source.book.id.hasPrefix("urn:btih:") {
+                    selection = try Candidate.pasted("magnet:?xt=" + source.book.id)
+                } else {
+                    throw Problem("Reopen this recording from Search or import the original torrent to select a single file.")
+                }
+                let added = try await submit(selection)
+                guard added != parentID else { throw Problem("Real-Debrid reused the grouped transfer. Try another recording.") }
+                childID = added
+                await remember(added)
+            }
+            guard let transferID = childID, transferID != parentID else { throw Problem("No separate transfer available.") }
+            let single: Transfer
+            do {
+                single = try await prepare(transferID, only:file, report:report)
+            } catch is MissingTransfer where reused {
+                // A previously saved individual transfer was removed from RD.
+                childID = nil
+                continue
+            }
+            let matched = try single.match(file)
+            guard single.selected.count == 1, let link = single.individualLink(for:matched) else {
+                throw Problem("Real-Debrid didn’t provide one playable link for \(file.name). Choose another file or recording.")
+            }
+            return try await unrestricted(link)
+        }
+        throw Problem("The individual transfer is unavailable.")
+    }
+
     func unrestricted(_ link: String) async throws -> URL {
         struct Link: Decodable { let download: String; let filename: String? }
         let result = try JSONDecoder().decode(Link.self, from: await send("unrestrict/link", field: "link=" + link.encoded))
-        guard let url = URL(string: result.download), url.scheme == "https", url.host != nil,
-              !["rar","zip","7z"].contains(((result.filename ?? "") as NSString).pathExtension.lowercased()) else {
-            throw Problem("Real-Debrid returned an archive or an unusable stream.")
+        if result.filename?.containsArchiveSuffix == true || result.download.containsArchiveSuffix {
+            throw ArchiveResponse()
+        }
+        guard let url = URL(string: result.download), url.scheme == "https", url.host != nil else {
+            throw Problem("Real-Debrid returned an unusable stream.")
         }
         return url
     }
@@ -128,6 +223,7 @@ struct Entry: Codable, Identifiable {
     var positions: [String:Double] = [:]
     var embeddedPositions: [String:Double]? = nil
     var embeddedTitle: String?
+    var individualTransfers: [String:String]?
     var finished = false
     var id: String { book.id }
     var index: Int { book.tracks.firstIndex { $0.id == trackID } ?? 0 }

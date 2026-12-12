@@ -12,6 +12,11 @@ import UIKit
     @Published var duration = 0.0
     @Published var playing = false
     @Published var ready = false
+    @Published private(set) var choosingFile = false
+    #if targetEnvironment(simulator) && DEBUG
+    var simulatedDebrid: Debrid?
+    var simulatedAudio: URL?
+    #endif
     @Published var status = ""
     @Published var failure: String?
     @Published var storageError: String?
@@ -99,7 +104,7 @@ import UIKit
             if value.isFinite && value >= 0 { elapsed = value }
         }
         if !item.trackID.isEmpty && !item.finished { item.mark(item.trackID,elapsed) }
-        if markers.indices.contains(markerIndex) && !item.finished {
+        if ready && markers.indices.contains(markerIndex) && !item.finished {
             let mark = markers[markerIndex]
             item.embeddedTitle = mark.title
             if item.embeddedPositions == nil { item.embeddedPositions = [:] }
@@ -154,6 +159,7 @@ import UIKit
         if audio.status == .failed { audio = AVPlayer() }
         playing = false
         ready = false
+        choosingFile = false
         seeking = false
         markers = []
         duration = 0
@@ -170,7 +176,11 @@ import UIKit
         reset()
         pending = candidate
         var item = entries.first { $0.id == candidate.id } ?? Entry(book:candidate.book)
-        if item.finished { item = Entry(book:item.book) }
+        if item.finished {
+            let ids = item.individualTransfers
+            item = Entry(book:item.book)
+            item.individualTransfers = ids
+        }
         current = item
         elapsed = item.seconds
         tab = .player
@@ -186,7 +196,7 @@ import UIKit
         renewed = refresh
         status = refresh ? "Refreshing playback link…" : "Preparing…"
         load = Task { [weak self] in
-            guard let self else { return }
+            guard let self, self.generation == run, !Task.isCancelled else { return }
             // Keep the handoff to the next track alive while the phone is locked.
             var background: UIBackgroundTaskIdentifier = .invalid
             if extend {
@@ -202,8 +212,18 @@ import UIKit
             }
             var loadingAudio = false
             do {
-                var links = [String:String]()
+                var parent: Transfer?
+                #if targetEnvironment(simulator) && DEBUG
+                let rd = simulatedDebrid ?? Debrid(token:Vault.token())
+                #else
                 let rd = Debrid(token:Vault.token())
+                #endif
+                let report: (String) async -> Void = { [weak self] message in
+                    await MainActor.run {
+                        guard let self, self.generation == run else { return }
+                        self.status = "Preparing · " + message
+                    }
+                }
                 if entry.book.source != "LibriVox" {
                     if entry.book.torrentID == nil, let candidate {
                         status = "Sending to Real-Debrid…"
@@ -214,17 +234,25 @@ import UIKit
                         save()
                     }
                     guard let id = entry.book.torrentID else { throw Problem("Choose the recording again.") }
-                    let transfer = try await rd.prepare(id) { [weak self] message in
-                        await MainActor.run {
-                            guard let self, self.generation == run else { return }
-                            self.status = "Preparing · " + message
-                        }
-                    }
+                    let transfer = try await rd.prepare(id,report:report)
                     try Task.checkCancellation()
-                    let pairs = try transfer.ordered()
-                    entry.book.tracks = pairs.map { $0.0 }
+                    let files = transfer.audioFiles
+                    guard !files.isEmpty else {
+                        throw Problem("No separate audio files found. An archive-only torrent needs a different recording.")
+                    }
+                    parent = transfer
+                    entry.book.tracks = files.map(\.track)
                     if entry.book.source == "Magnet", let name = transfer.filename { entry.book.title = name }
-                    for pair in pairs { links[pair.0.id] = pair.1 }
+                    let needsSelection = files.count > 1 && transfer.individualLink(for:files[0]) == nil
+                    if needsSelection && !files.contains(where:{ String($0.id) == entry.trackID }) {
+                        entry.trackID = ""
+                        current = entry
+                        elapsed = 0
+                        save()
+                        status = "Choose an audio file"
+                        choosingFile = true
+                        return
+                    }
                 } else if refresh {
                     let id = String(entry.id.dropFirst(3))
                     if let updated = try await Catalog.libre(id,field:"id").first(where: { $0.id == entry.id }) { entry.book = updated }
@@ -239,9 +267,30 @@ import UIKit
                 status = "Opening audio…"
                 let url: URL
                 if let direct = track.direct { url = direct }
-                else if let link = links[track.id] { url = try await rd.unrestricted(link) }
+                else if let parent, let id = entry.book.torrentID,
+                        let file = parent.audioFiles.first(where:{ String($0.id) == track.id }) {
+                    let source = candidate ?? Candidate(book:entry.book)
+                    let stream = try await rd.playbackURL(parent:parent,parentID:id,file:file,
+                        source:source,savedID:entry.individualTransfers?[track.id],
+                        remember:{ [weak self] transferID in
+                            await MainActor.run {
+                                guard let self, self.generation == run, var item = self.current else { return }
+                                var saved = item.individualTransfers ?? [:]
+                                saved[track.id] = transferID
+                                item.individualTransfers = saved
+                                self.current = item
+                                self.save()
+                            }
+                        },report:report)
+                    #if targetEnvironment(simulator) && DEBUG
+                    url = simulatedAudio ?? stream
+                    #else
+                    url = stream
+                    #endif
+                }
                 else { throw Problem("This chapter has no link.") }
                 try Task.checkCancellation()
+                status = "Opening audio…"
                 let session = AVAudioSession.sharedInstance()
                 try session.setCategory(.playback, mode:.spokenAudio)
                 try session.setActive(true)
@@ -379,6 +428,7 @@ import UIKit
         elapsed = resume ? (current?.positions[id] ?? 0) : 0
         current?.mark(id,elapsed)
         open()
+        save()
     }
     func chooseMarker(_ mark: Marker) {
         guard let item = current else { return }

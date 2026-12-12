@@ -4,7 +4,93 @@ import FoundationNetworking
 #endif
 
 @main struct Regression {
+    static func checkGroupedTransfer() async throws {
+        let hash = String(repeating:"b",count:40)
+        let files = (1...9).reversed().map { n in
+            ["id":n,"path":"/Collection/Volume \(n).m4b","bytes":n*1000,"selected":1] as [String:Any]
+        }
+        func info(_ files:[[String:Any]],_ links:[String],_ status:String = "downloaded") throws -> Data {
+            try JSONSerialization.data(withJSONObject:["hash":hash,"status":status,"files":files,"links":links])
+        }
+        let group = try JSONDecoder().decode(Transfer.self,from:info(files,["pack"]))
+        let choice = group.audioFiles[3]
+        precondition(choice.id == 4 && group.individualLink(for:choice) == nil)
+        let oldBook = Recording(id:"file-old",title:"Test volumes",source:"Files",torrentID:"ROOT")
+        let source = Candidate(book:oldBook)
+        let old = try JSONDecoder().decode(Entry.self,from:JSONEncoder().encode(Entry(book:oldBook)))
+        precondition(old.individualTransfers == nil)
+        var submitted = 0, selected = 0, issued = 0
+        var archive = false
+        var stale = false
+        var stored: String?
+        var client = Debrid(token:"mock",transport:{ request in
+            let url = request.url!
+            let body = String(decoding:request.httpBody ?? Data(),as:UTF8.self).removingPercentEncoding!
+            let reply: Data
+            var code = 200
+            switch url.path {
+            case "/rest/1.0/torrents/addMagnet":
+                precondition(body == "magnet=magnet:?xt=urn:btih:" + hash)
+                submitted += 1
+                code = 201
+                reply = Data("{\"id\":\"CHILD\(submitted)\"}".utf8)
+            case "/rest/1.0/torrents/selectFiles/CHILD\(submitted)":
+                precondition(body == "files=104")
+                selected += 1
+                code = 204
+                reply = Data()
+            case "/rest/1.0/torrents/info/CHILD\(submitted)":
+                if stale {
+                    stale = false
+                    code = 404
+                    reply = Data()
+                } else {
+                    let ready = selected == submitted
+                    let changed: [[String:Any]] = files.map { file in
+                        var next = file
+                        let n = file["id"] as! Int
+                        next["id"] = n + 100
+                        next["selected"] = (n == 4 && ready) ? 1 : 0
+                        return next
+                    }
+                    reply = try info(changed,ready ? ["four"] : [],ready ? "downloaded" : "waiting_files_selection")
+                }
+            case "/rest/1.0/unrestrict/link":
+                precondition(body == "link=four")
+                issued += 1
+                let name = archive ? "pack.part1.rar" : "Volume 4.m4b"
+                reply = try JSONSerialization.data(withJSONObject:["filename":name,"download":"https://example.org/track\(issued)"])
+            default: fatalError("Unexpected request \(url.path)")
+            }
+            return (reply,HTTPURLResponse(url:url,statusCode:code,httpVersion:nil,headerFields:nil)!)
+        })
+        client.delay = 0
+        func openFile() async throws -> URL {
+            try await client.playbackURL(parent:group,parentID:"ROOT",file:choice,source:source,savedID:stored,
+                remember:{ stored = $0 }, report:{ _ in })
+        }
+        let first = try await openFile()
+        let second = try await openFile()
+        precondition(first != second && submitted == 1 && selected == 1 && stored == "CHILD1")
+        stale = true
+        _ = try await openFile()
+        precondition(submitted == 2 && stored == "CHILD2" && selected == 2)
+        archive = true
+        do { _ = try await openFile(); fatalError("Archive passed to the player") }
+        catch { precondition(error.localizedDescription.contains("archive")) }
+        precondition(submitted == 2)
+        let split = try JSONDecoder().decode(Transfer.self,from:info([files[0]],["part1","part2"]))
+        do {
+            _ = try await client.playbackURL(parent:split,parentID:"ROOT",file:split.audioFiles[0],source:source,
+                savedID:nil,remember:{ _ in fatalError("Resubmitted split file") },report:{ _ in })
+            fatalError("Unsafe split link")
+        } catch { precondition(error.localizedDescription.contains("split")) }
+        precondition((try? split.match(choice)) == nil)
+        print("PASS · 9 files / 1 link, changed IDs, exact selection, reuse, stale recovery, archive and split rejection")
+    }
+
     static func main() async throws {
+        try await checkGroupedTransfer()
         let encoded = try Data(contentsOf:URL(fileURLWithPath:"Tests/Chapters.m4b.base64"))
         guard let fixture = Data(base64Encoded:encoded,options:.ignoreUnknownCharacters) else { fatalError("Bad fixture") }
         let chapters = ChapterList.parse(fixture)
@@ -67,7 +153,7 @@ import FoundationNetworking
         let id = try await rd.submit(candidate)
         entry.book.torrentID = id
         let transfer = try await rd.prepare(id) { print($0) }
-        let pairs = try transfer.ordered()
+        let pairs = transfer.audioFiles.map { ($0.track, transfer.individualLink(for:$0)!) }
         precondition(pairs.map { $0.0.id } == ["3","2","1"])
         entry.book.tracks = pairs.map { $0.0 }
         let first = try await rd.unrestricted(pairs[0].1)
@@ -94,7 +180,7 @@ import FoundationNetworking
         precondition(remaining.count == 1 && remaining[0].id == file.id && unchanged.seconds == 15.125)
         print("PASS · legacy progress stays separate, bookmark imports survive reload and removal preserves progress")
         let refreshed = try await rd.prepare(id) { _ in }
-        let second = try await rd.unrestricted(refreshed.ordered()[restored.index].1)
+        let second = try await rd.unrestricted(refreshed.individualLink(for:refreshed.audioFiles[restored.index])!)
         precondition(first != second)
         let fileID = try await rd.submit(Candidate(book:entry.book,torrent: Data("d4:info0:e".utf8)))
         precondition(fileID == "FILE")

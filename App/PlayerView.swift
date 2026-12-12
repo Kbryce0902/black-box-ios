@@ -15,10 +15,29 @@ struct NowPlaying: View {
                             Text(entry.book.author).foregroundStyle(.secondary)
                             Text(player.chapter).font(.subheadline).multilineTextAlignment(.center)
                         }
-                        if let problem = player.failure {
+                        if player.choosingFile {
+                            Text("Choose an audio file").font(.headline)
+                            Text("This collection has no separate links. The app will request one file at a time from Real-Debrid.")
+                                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            LazyVStack(spacing:0) {
+                                ForEach(Array(entry.book.tracks.enumerated()),id:\.element.id) { index, track in
+                                    Button { player.jump(index) } label: {
+                                        HStack(spacing:12) {
+                                            Image(systemName:"play.circle.fill").font(.title2)
+                                            Text(track.title).foregroundStyle(Color.primary).multilineTextAlignment(.leading)
+                                            Spacer()
+                                        }.padding(.vertical,13).contentShape(Rectangle())
+                                    }
+                                    Divider()
+                                }
+                            }
+                        } else if let problem = player.failure {
                             Label("Failed",systemImage:"exclamationmark.circle").foregroundStyle(.red)
                             Text(problem).multilineTextAlignment(.center)
                             Button("Retry") { player.open() }.buttonStyle(.borderedProminent)
+                            if entry.book.tracks.count > 1 {
+                                Button("Choose another file") { chapters = true }.buttonStyle(.bordered)
+                            }
                         } else if entry.finished {
                             Button("Play again") { player.start(Candidate(book:entry.book)) }.buttonStyle(.borderedProminent)
                         } else if !player.ready {
@@ -81,7 +100,7 @@ struct NowPlaying: View {
                                  Section("Tracks") {
                                      ForEach(Array(entry.book.tracks.enumerated()),id:\.element.id) { index, track in
                                          Button {
-                                             if index == entry.index { player.seek(0) } else { player.jump(index) }
+                                             if index == entry.index && player.ready { player.seek(0) } else { player.jump(index) }
                                              chapters = false
                                          } label: {
                                              HStack {
