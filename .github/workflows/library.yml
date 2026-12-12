@@ -29,8 +29,8 @@ jobs:
           path: TheLibrary-unsigned.ipa
           retention-days: 14
   playback:
-    runs-on: macos-26
-    timeout-minutes: 20
+    runs-on: xcode-27
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
         with:
@@ -43,14 +43,14 @@ jobs:
         timeout-minutes: 5
         run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" build
       - name: Boot iPhone simulator
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" boot
       - name: Install The Library
-        timeout-minutes: 3
+        timeout-minutes: 6
         run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" install
       - name: Confirm chapter navigation and resume
         timeout-minutes: 5
         run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" chapters
       - name: Stream LibriVox and relaunch
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" live

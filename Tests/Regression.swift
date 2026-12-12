@@ -5,6 +5,12 @@ import FoundationNetworking
 
 @main struct Regression {
     static func main() async throws {
+        let encoded = try Data(contentsOf:URL(fileURLWithPath:"Tests/Chapters.m4b.base64"))
+        guard let fixture = Data(base64Encoded:encoded,options:.ignoreUnknownCharacters) else { fatalError("Bad fixture") }
+        let chapters = ChapterList.parse(fixture)
+        precondition(chapters.map { $0.start } == [0,10,25] && chapters[1].title == "Ascent")
+        precondition(ChapterList.parse(fixture.prefix(3900)).isEmpty)
+        print("PASS · M4B chpl parsing and truncation")
         let page = """
         <div class="postTitle"><h2><a href="/abss/example/">Example 2 - Author</a></h2></div>
         Format: <span>MP3</span> / File Size: <span>91</span> MBs<span class='postLink'>

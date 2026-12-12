@@ -4,7 +4,7 @@ out=$1
 phase=$2
 mkdir -p "$out"
 if [[ "$phase" == "build" ]]; then
-device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin)["devices"]; print(next(d["udid"] for os in sorted(data) if "iOS-" in os for d in data[os] if d["name"].startswith("iPhone")))')
+device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin)["devices"]; print(next(d["udid"] for os in sorted(data,reverse=True) if "iOS-27" in os for d in data[os] if d["name"] == "iPhone 18 Pro Max"))')
 xcrun simctl list devices | grep "$device"
 echo "Using iPhone simulator $device"
 echo "$device" > "$out/device"

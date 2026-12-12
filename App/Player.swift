@@ -4,12 +4,6 @@ import AVFoundation
 import MediaPlayer
 import UIKit
 
-struct Marker: Identifiable {
-    let title: String
-    let start: Double
-    var id: Double { start }
-}
-
 @MainActor final class Player: ObservableObject {
     @Published private(set) var entries: [Entry] = []
     @Published var current: Entry?
@@ -244,7 +238,7 @@ struct Marker: Identifiable {
                 play()
                 observe(run)
                 if url.pathExtension.lowercased() == "m4b" || entry.book.format.uppercased().contains("M4B") || entry.book.tracks.count == 1 || track.direct == nil {
-                    readMarkers(asset,run)
+                    readMarkers(asset,run,checkBox: url.pathExtension.lowercased() == "m4b" || entry.book.format.uppercased().contains("M4B") || (track.direct == nil && entry.book.tracks.count == 1))
                 }
             } catch {
                 guard !Task.isCancelled, generation == run else { return }
@@ -254,9 +248,15 @@ struct Marker: Identifiable {
         }
     }
 
-    private func readMarkers(_ asset: AVAsset, _ run: UUID) {
+    private func readMarkers(_ asset: AVURLAsset, _ run: UUID, checkBox: Bool) {
         chapters = Task {
-            guard let groups = try? await asset.loadChapterMetadataGroups(bestMatchingPreferredLanguages:Locale.preferredLanguages) else { return }
+            if checkBox && asset.url.isFileURL, let local = try? await ChapterList.load(asset.url), !local.isEmpty {
+                guard generation == run else { return }
+                markers = local
+                publish()
+                return
+            }
+            let groups = (try? await asset.loadChapterMetadataGroups(bestMatchingPreferredLanguages:Locale.preferredLanguages + ["und"])) ?? []
             var result = [Marker]()
             for group in groups {
                 guard !Task.isCancelled else { return }
@@ -267,6 +267,7 @@ struct Marker: Identifiable {
                    let text = try? await title.load(.stringValue), !text.isEmpty { name = text }
                 result.append(Marker(title:name,start:time))
             }
+            if result.isEmpty && checkBox { result = (try? await ChapterList.load(asset.url)) ?? [] }
             if generation == run { markers = result; publish() }
         }
     }
