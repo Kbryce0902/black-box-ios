@@ -20,8 +20,7 @@ jobs:
           xcrun simctl list devices available
           xcrun swiftc Core/*.swift Tests/Regression.swift -o "$RUNNER_TEMP/regression"
           "$RUNNER_TEMP/regression"
-      - name: Build and test the app
-        if: hashFiles('TheLibrary.xcodeproj/project.pbxproj') != ''
+      - name: Package arm64 iPhone IPA
         run: bash Tests/build.sh
       - uses: actions/upload-artifact@v6
         if: always() && hashFiles('TheLibrary-unsigned.ipa') != ''
@@ -29,3 +28,18 @@ jobs:
           name: TheLibrary-unsigned
           path: TheLibrary-unsigned.ipa
           retention-days: 14
+      - name: Compile simulator target
+        timeout-minutes: 5
+        run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" build
+      - name: Boot iPhone simulator
+        timeout-minutes: 6
+        run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" boot
+      - name: Install The Library
+        timeout-minutes: 3
+        run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" install
+      - name: Confirm chapter navigation and resume
+        timeout-minutes: 5
+        run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" chapters
+      - name: Stream LibriVox and relaunch
+        timeout-minutes: 6
+        run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" live

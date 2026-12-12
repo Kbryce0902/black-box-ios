@@ -8,6 +8,3 @@ mkdir "$out/Payload"
 cp -R "$out/products/Release-iphoneos/TheLibrary.app" "$out/Payload/"
 (cd "$out" && /usr/bin/zip -qry "$ROOT/TheLibrary-unsigned.ipa" Payload)
 unzip -tq TheLibrary-unsigned.ipa
-if test -f Tests/simulator.sh; then
-  bash Tests/simulator.sh "$out"
-fi
