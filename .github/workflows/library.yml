@@ -8,10 +8,10 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Check catalog, transfers and progress
@@ -23,7 +23,7 @@ jobs:
       - name: Build and test the app
         if: hashFiles('TheLibrary.xcodeproj/project.pbxproj') != ''
         run: bash Tests/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: hashFiles('TheLibrary-unsigned.ipa') != ''
         with:
           name: TheLibrary-unsigned
