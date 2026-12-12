@@ -6,8 +6,9 @@ Standalone SwiftUI app on the public `thelibrary-ios` branch. No PC, self-hosted
 
 - Xcode 27.1 compiled the arm64 device app and the simulator target. IPA identifier `com.kbryce.thelibrary`. SHA-256 of the extracted IPA is `c447b300deeee8078caed7f003df1571da2398a2139ced2c9c91b3390ee0788b`.
 - Swift live probe matched The Sleeper Awakes by title and H G Wells by author on AudioBook Bay. The detail page supplied LibriVox, MP3, 453.37 MB and a BTIH. libtorrent accepted the reconstructed magnet and 10 trackers. No peer transfer was attempted.
-- [Live iOS 27.2 simulator test](https://github.com/Kbryce0902/black-box-ios/actions/runs/48903799799) searched LibriVox, chose recording 1124, streamed the first of 26 tracks with AVPlayer, saved 15.125 seconds, terminated, reopened and advanced from 15.125 to 16.506 seconds. The test drives app logic, not UI taps.
-- [Build 3 checks](https://github.com/Kbryce0902/black-box-ios/actions/runs/48905393059) exercised mocked Real-Debrid submission, audio filtering, polling, disc/track sorting, refreshed URLs and progress. An earlier simulator test missed M4B markers. The new parser passed the three-marker and truncated-file tests.
+- [Build 3 on the iPhone 18 Pro Max simulator, iOS 27.2](https://github.com/Kbryce0902/black-box-ios/actions/runs/48905393059) searched LibriVox for Sleeper Awakes, selected recording 1124, streamed the first of 26 tracks with AVPlayer, saved 15.125 seconds, terminated, reopened and advanced from 15.125 to 15.818 seconds. The test drives app logic, not UI taps.
+- A missing M4B chapter list in build 2 led to a new fallback parser. Build 3 passed the three-marker test, jumped to chapter two at 10 seconds and restored 15.125 seconds on relaunch. The M4B was a local silent fixture. The parser also rejected a truncated copy.
+- Mock responses exercised Real-Debrid magnet and file submission, audio filtering, polling, disc/track sorting, refreshed URLs and progress. These tests used no real token.
 
 ## Outstanding
 
