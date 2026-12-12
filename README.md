@@ -9,15 +9,23 @@ An independent SwiftUI audiobook player for iPhone. This branch contains the ent
 3. For torrents, tap the account icon, open the Real-Debrid token link in Safari and paste your personal token into the secure field. Tap Verify and save. Keep the token out of chat, GitHub, screenshots and build settings.
 4. Search AudioBook Bay by title or author, check the recording details, then press Play. You can also choose Magnet or Import .torrent on the same screen. Only use material you have permission to access.
 
+## Appearance and navigation
+
+Use the half-filled circle on Search or My Library to pick System, Light or Dark. The choice is saved on the phone. Back on a recording returns to your search results. Home clears the search and opens the start screen. The Player tab keeps playback accessible, even while a transfer is preparing. Tap the mini player to return, or use its X to stop playback and close it.
+
+My Library contains only recordings you bookmark. Use the bookmark on a recording, in the player, or under Search → Listening History. You can save a recording before pressing Play. Bookmarked magnets and torrent metadata are kept locally so you can start them later. Removing a bookmark leaves playback and progress alone.
+
+When updating from an earlier build, install over the app using the same signing identity and bundle ID to keep the app’s data. Earlier listening positions remain under Search → Listening History. My Library starts empty until you bookmark a recording.
+
 ## How it works
 
-The app talks directly to AudioBook Bay, LibriVox, the Internet Archive and Real-Debrid. It never joins a torrent swarm. Real-Debrid handles the transfer and returns playable links. Leave the app open while it prepares the initial link. Previously submitted transfers can be checked again from My Library. A playable stream requires internet access, including when the screen is locked.
+The app talks directly to AudioBook Bay, LibriVox, the Internet Archive and Real-Debrid. It never joins a torrent swarm. Real-Debrid handles the transfer and returns playable links. Leave the app open while it prepares the initial link. Check a submitted transfer from Listening History or from My Library if bookmarked. A playable stream requires internet access, including when the screen is locked.
 
-The Keychain holds the personal token on this device. Listening history, chapter positions, LibriVox URLs and Real-Debrid transfer IDs are saved in the app’s local Application Support folder. Expiring stream links are requested again as needed. Swipe left to remove a local entry. This leaves the transfer in the Real-Debrid account. Disconnect removes the saved token. Removing the app can erase the local history.
+The Keychain holds the personal token on this device. Listening history, chapter positions, LibriVox URLs and Real-Debrid transfer IDs are saved in the app’s local Application Support folder. Expiring stream links are requested again as needed. Swipe left in My Library to remove a bookmark. The Real-Debrid transfer remains on your account. Disconnect removes the saved token. Removing the app can erase the local history.
 
 ## Verification
 
-The GitHub Actions workflow builds an unsigned device IPA and runs an iOS 27 simulator playback and relaunch check. The simulator tries live LibriVox first and explicitly reports any fallback to a generated WAV. The short silent M4B test file has three embedded chapter markers. Simulator test hooks are excluded from release builds.
+The GitHub Actions workflow builds an unsigned device IPA and runs an iOS 27 simulator playback and relaunch check. Simulator checks cover bookmarking, returning home during playback, chapter navigation, progress across launches and both appearance overrides. The streaming check tries live LibriVox and explicitly reports any fallback to a generated WAV. The short silent M4B test file has three embedded chapter markers. Simulator test hooks are excluded from release builds.
 
 Run the deterministic API and storage tests with Swift 6.
 
