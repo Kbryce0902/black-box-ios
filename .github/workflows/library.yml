@@ -1,0 +1,31 @@
+name: The Library iPhone
+on:
+  push:
+    branches: [thelibrary-ios]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check catalog, transfers and progress
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available
+          xcrun swiftc Core/*.swift Tests/Regression.swift -o "$RUNNER_TEMP/regression"
+          "$RUNNER_TEMP/regression"
+      - name: Build and test the app
+        if: hashFiles('TheLibrary.xcodeproj/project.pbxproj') != ''
+        run: bash Tests/build.sh
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('TheLibrary-unsigned.ipa') != ''
+        with:
+          name: TheLibrary-unsigned
+          path: TheLibrary-unsigned.ipa
+          retention-days: 14
