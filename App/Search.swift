@@ -5,12 +5,10 @@ import CryptoKit
 struct SearchView: View {
     @EnvironmentObject private var player: Player
     @State private var query = ""
-    @State private var source = 0
+    @StateObject private var model = CatalogSearch()
+    @State private var settings = false
+    @State private var submitted = ""
     @State private var byAuthor = false
-    @State private var results = [Recording]()
-    @State private var message = ""
-    @State private var loading = false
-    @State private var search: Task<Void,Never>?
     @State private var file = false
     @State private var paste = false
     @State private var uri = ""
@@ -22,23 +20,29 @@ struct SearchView: View {
         NavigationStack {
             List {
                 Section {
-                    Picker("Catalog",selection:$source) {
-                        Text("AudioBook Bay").tag(0)
-                        Text("LibriVox").tag(1)
-                    }.pickerStyle(.segmented)
-                    if source == 1 {
-                        Toggle("Search by author",isOn:$byAuthor)
+                    if model.enabled.isEmpty {
+                        Button("Enable search providers") { settings = true }
+                    } else {
+                        Picker("Catalog",selection:$model.scope) {
+                            Text("All").tag(nil as CatalogID?)
+                            ForEach(CatalogID.allCases.filter { model.enabled.contains($0) }) { id in
+                                Text(id.shortName).tag(Optional(id)).accessibilityLabel(id.rawValue)
+                            }
+                        }.pickerStyle(.segmented)
+                    }
+                    if model.scope == .libre {
+                        Toggle("Author only",isOn:$byAuthor)
                     }
                     HStack {
                         Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-                        TextField(source == 0 ? "Title or author" : (byAuthor ? "Author surname":"Book title"),text:$query)
+                        TextField(model.scope == .libre && byAuthor ? "Author surname" : "Title, author or keywords",text:$query)
                             .submitLabel(.search).onSubmit { lookup() }.autocorrectionDisabled()
                         if !query.isEmpty {
-                            Button { query = ""; clear() } label: { Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary) }
+                            Button { query = ""; model.clear() } label: { Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary) }
                                 .accessibilityLabel("Clear search")
                         }
                         Button { lookup() } label: { Image(systemName:"arrow.right.circle.fill").font(.title2) }.accessibilityLabel("Search")
-                            .disabled(query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                            .disabled(model.enabled.isEmpty || query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                     }.buttonStyle(.borderless)
                 }
                 Section {
@@ -48,15 +52,9 @@ struct SearchView: View {
                         Button { file = true } label: { Label("Import .torrent",systemImage:"folder") }
                     }.buttonStyle(.borderless)
                 }
-                if loading { ProgressView("Searching…") }
-                if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
-                if !results.isEmpty {
-                    Section("Recordings") {
-                        ForEach(results) { book in
-                            Button { selected = Candidate(book:book) } label: { BookRow(book:book) }
-                        }
-                    }
-                } else if !loading && message.isEmpty {
+                if !model.term.isEmpty && !model.enabled.isEmpty {
+                    SearchResults(model:model) { selected = $0 }
+                } else {
                     if let entry = player.entries.first(where:{ !$0.finished }) {
                         Section("Continue Listening") {
                             HStack {
@@ -70,11 +68,11 @@ struct SearchView: View {
                                 BookmarkButton(item:item).buttonStyle(.borderless)
                             }
                         }
-                    } else {
+                    } else if !model.enabled.isEmpty {
                         Section("Try a classic") {
                             Button {
                                 query = "Sleeper Awakes"
-                                if source == 1 && byAuthor { byAuthor = false }
+                                if byAuthor { byAuthor = false }
                                 Task { @MainActor in await Task.yield(); lookup() }
                             } label: {
                                 Label("The Sleeper Awakes · H. G. Wells",systemImage:"book")
@@ -89,13 +87,20 @@ struct SearchView: View {
             .toolbar {
                 ToolbarItem(placement:.topBarLeading) { AppearanceMenu() }
                 ToolbarItem(placement:.topBarTrailing) {
+                    Button { submitted = model.term; settings = true } label: { Image(systemName:"gearshape") }.accessibilityLabel("Settings")
+                }
+                ToolbarItem(placement:.topBarTrailing) {
                     Button { player.showingAccount = true } label: {
                         Label(player.connected ? "Connected":"Connect",systemImage:player.connected ? "person.crop.circle.badge.checkmark":"person.crop.circle")
                     }.accessibilityLabel("Real-Debrid account")
                 }
             }
-            .onChange(of:source) { _,_ in clear() }
-            .onChange(of:byAuthor) { _,_ in clear() }
+            .onChange(of:model.scope) { _,_ in if !model.term.isEmpty { lookup() } }
+            .onChange(of:byAuthor) { _,_ in if !model.term.isEmpty { lookup() } }
+            .sheet(isPresented:$settings,onDismiss:{
+                if !model.enabled.isEmpty && model.term.isEmpty && !submitted.isEmpty && query.trimmingCharacters(in:.whitespacesAndNewlines) == submitted { lookup() }
+                submitted = ""
+            }) { ProviderSettings(model:model) }
             .sheet(item:$selected,onDismiss:{
                 if returnHome {
                     returnHome = false
@@ -105,7 +110,7 @@ struct SearchView: View {
                     player.start(item)
                 }
             }) { candidate in
-                Preview(candidate:candidate,home:{
+                Preview(candidate:candidate,identified:{ model.identified(candidate,as:$0) },home:{
                     returnHome = true
                     selected = nil
                 }) { item in
@@ -141,30 +146,8 @@ struct SearchView: View {
             }
         }
     }
-    private func clear() {
-        search?.cancel()
-        results = []
-        message = ""
-        loading = false
-    }
     private func lookup() {
-        clear()
-        let text = query.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        let bay = source == 0
-        loading = true
-        search = Task {
-            do {
-                let books = try await (bay ? Catalog.searchBay(text) : Catalog.libre(text,field:byAuthor ? "author":"title"))
-                try Task.checkCancellation()
-                results = books
-                if books.isEmpty { message = "No matches. Try fewer words or another source." }
-            } catch {
-                guard !Task.isCancelled else { return }
-                message = (bay ? "AudioBook Bay":"LibriVox") + " unavailable. " + error.localizedDescription
-            }
-            loading = false
-        }
+        model.begin(query,author:byAuthor)
     }
 }
 
@@ -172,6 +155,7 @@ struct Preview: View {
     @EnvironmentObject private var player: Player
     @Environment(\.dismiss) private var dismiss
     let candidate: Candidate
+    let identified: (Candidate) -> Void
     let home: () -> Void
     let start: (Candidate)->Void
     @State private var resolved: Candidate?
@@ -184,6 +168,13 @@ struct Preview: View {
                 let book = resolved?.book ?? candidate.book
                 Section {
                     BookRow(book:book)
+                    if let tracker = book.origin, !tracker.isEmpty {
+                        LabeledContent("Indexed from",value:tracker)
+                    }
+                    if book.source == "Knaben" {
+                        Text("Seeders indicate reported availability. Real-Debrid checks the transfer when you press Play. Only use recordings you’re authorized to access.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     if let resolved { BookmarkButton(item:resolved,showText:true).buttonStyle(.borderless) }
                     if !book.tracks.isEmpty { Text("\(book.tracks.count) tracks · Direct playback") }
                 }
@@ -214,8 +205,13 @@ struct Preview: View {
             .task(id:retry) {
                 issue = nil
                 do {
-                    if candidate.book.detail == nil { resolved = candidate }
-                    else { resolved = try await Catalog.resolve(candidate.book) }
+                    if candidate.book.detail == nil || candidate.magnet != nil { resolved = candidate }
+                    else {
+                        let checked = try await Catalog.resolve(candidate.book)
+                        try Task.checkCancellation()
+                        resolved = checked
+                        identified(checked)
+                    }
                 } catch { issue = "AudioBook Bay · " + error.localizedDescription }
             }
         }

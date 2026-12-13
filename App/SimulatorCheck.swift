@@ -20,6 +20,13 @@ extension Player {
         }
         do {
             if args.contains("--collection") {
+                let settings = CatalogSearch()
+                settings.set(.knaben,enabled:false)
+                guard !CatalogSearch().active.contains(.knaben), settings.active.count == 2 else {
+                    throw Problem("Disabled provider did not persist")
+                }
+                settings.set(.knaben,enabled:true)
+                guard CatalogSearch().active.count == 3 else { throw Problem("Enabled provider did not persist") }
                 var selections = 0
                 var requests = 0
                 let parent = """
@@ -58,7 +65,11 @@ extension Player {
                 stub.delay = 0
                 simulatedDebrid = stub
                 simulatedAudio = URL.documentsDirectory.appendingPathComponent("chapters.m4b")
-                let fixture = Candidate(book:Recording(id:"test-group",title:"Volume set",source:"Files",torrentID:"ROOT"))
+                let listing = #"{"hits":[{"categoryId":[1003000],"hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","title":"Volume set M4B","seeders":3}]}"#
+                guard var fixture = try Knaben.parse(Data(listing.utf8),page:0).items.first else {
+                    throw Problem("Missing Knaben sample")
+                }
+                fixture.book.torrentID = "ROOT"
                 start(fixture)
                 for _ in 0..<100 {
                     if choosingFile || failure != nil { break }
@@ -80,7 +91,7 @@ extension Player {
                     throw Problem("Duplicate transfer or wrong file after reopening")
                 }
                 pause()
-                record("PASS · grouped picker, individual selection, AVPlayer and transfer reuse with simulated RD and local M4B")
+                record("PASS · provider preferences, Knaben fixture, grouped picker, individual selection, AVPlayer and transfer reuse with simulated RD and local M4B")
                 return
             }
             if args.contains("--appearance-test") {
@@ -128,9 +139,17 @@ extension Player {
                     let track = Track(id:"1",title:"Test audio",direct:url)
                     candidate = Candidate(book:Recording(id:"test",title:"Local fixture",source:"LibriVox",tracks:[track]))
                 } else {
-                    let books = try await Catalog.libre("Sleeper Awakes")
-                    guard let book = books.first(where:{ $0.id == "lv-1124" }) else { throw Problem("Recording missing") }
-                    candidate = try await Catalog.resolve(book)
+                    let model = CatalogSearch()
+                    model.begin("Sleeper Awakes",author:false)
+                    for _ in 0..<250 {
+                        if !model.busy.contains(.libre) { break }
+                        try await Task.sleep(nanoseconds:100_000_000)
+                    }
+                    guard let book = model.rows.first(where:{ $0.id == "lv-1124" }) else {
+                        throw Problem(model.failures[.libre] ?? "Recording missing from unified search")
+                    }
+                    candidate = book
+                    model.clear()
                 }
                 start(candidate)
                 try await waitForPlayback()

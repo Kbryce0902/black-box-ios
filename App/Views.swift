@@ -185,7 +185,10 @@ struct BookRow: View {
                 Text(book.title).font(.headline).lineLimit(3).foregroundStyle(Color.primary)
                 if !book.author.isEmpty { Text(book.author).font(.subheadline).foregroundStyle(.secondary) }
                 if !book.narrator.isEmpty { Text("Read by " + book.narrator).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
-                Text([book.source,book.format,book.size].filter { !$0.isEmpty }.joined(separator:" · ")).font(.caption.weight(.medium)).foregroundStyle(.tint)
+                Text([book.source,book.format,book.size,book.seeds.map { "\($0) " + ($0 == 1 ? "seeder":"seeders") } ?? ""].filter { !$0.isEmpty }.joined(separator:" · ")).font(.caption.weight(.medium)).foregroundStyle(.tint)
+                if !book.searchDetails.isEmpty {
+                    Text(book.searchDetails).font(.caption).foregroundStyle(.secondary)
+                }
             }
         }.padding(.vertical,5)
     }

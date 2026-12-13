@@ -89,7 +89,72 @@ import FoundationNetworking
         print("PASS · 9 files / 1 link, changed IDs, exact selection, reuse, stale recovery, archive and split rejection")
     }
 
+    actor Replies {
+        var values = [ProviderReply]()
+        func add(_ reply:ProviderReply) { values.append(reply) }
+    }
+
+    static func discovery() async throws {
+        let url = try Knaben.endpoint("A&B + C? #",page:2)
+        let items = URLComponents(url:url,resolvingAgainstBaseURL:false)!.queryItems!
+        precondition(Dictionary(uniqueKeysWithValues:items.map { ($0.name,$0.value!) }) ==
+            ["q":"A&B + C? #","c":"1003000","s":"30","f":"60"])
+        let hash = String(repeating:"a",count:40)
+        let other = String(repeating:"b",count:40)
+        let valid: Knaben.Row = ["categoryId":[1003000],"title":"Emma","hash":hash,
+            "description":"English chapterized unabridged M4B 128 kbps","tracker":"Example",
+            "bytes":104857600,"seeders":12,"narrator":"Voice A","author":"Jane Austen"]
+        func changed(_ fields:Knaben.Row) -> Knaben.Row { valid.merging(fields) { _,b in b } }
+        let records:[Any] = [changed(["categoryId":[1000000]]), changed(["categoryId":[1003000,5000000]]),
+            changed(["unsafe":true]),changed(["adult":true]), changed(["seeders":0]), NSNull(),
+            changed(["magnetUrl":"magnet:?xt=urn:btih:"+other]),changed(["hash":"broken"]),
+            changed(["description":"abridged MP3","hash":other,"narrator":"Voice B"]),
+            valid,changed(["hash":hash.uppercased(),"description":"sample","seeders":1])]
+        let data = try JSONSerialization.data(withJSONObject:["hits":records,"total":["value":40]])
+        let page = try Knaben.parse(data,page:0,limit:records.count)
+        precondition(page.hasMore && page.items.count == 3)
+        let result = Discovery.ranked(page.items,query:"Jane Austen")
+        precondition(result.count == 2 && result[1].book.narrator == "Voice B")
+        let best = result[0]
+        precondition(best.book.origin == "Example" && best.id == "urn:btih:"+hash && best.book.chaptered == true)
+        precondition(best.book.bitrate == 128 && best.book.format == "M4B" && best.book.seeds == 12)
+        let bay = Candidate(book:Recording(id:"/emma",title:"Emma",source:"AudioBook Bay",size:"100 MB",detail:URL(string:Catalog.bay)))
+        precondition(Discovery.possibleMatches(result+[bay]).count == 1)
+        precondition(Discovery.ranked(result+[bay],query:"Emma",aliases:[bay.id:best.id]).count == 2)
+        for input in ["{}", "bad", "{\"hits\":[{}]}"] {
+            precondition((try? Knaben.parse(Data(input.utf8),page:0)) == nil)
+        }
+        let quota = Quota()
+        _ = await quota.deferHost("limited",retry:"10")
+        try await quota.check("other")
+        do { try await quota.check("limited"); preconditionFailure() } catch is Limited {}
+        let suite = "test."+UUID().uuidString
+        let defaults = UserDefaults(suiteName:suite)!
+        defer { defaults.removePersistentDomain(forName:suite) }
+        precondition(CatalogID.allCases.allSatisfy { $0.enabled(in:defaults) })
+        defaults.set(false,forKey:CatalogID.knaben.key)
+        precondition(!CatalogID.knaben.enabled(in:UserDefaults(suiteName:suite)!) && CatalogID.bay.enabled(in:defaults))
+        for failed in CatalogID.allCases {
+            let replies = Replies()
+            let slow = CatalogID.allCases.first { $0 != failed }!
+            let requests = CatalogID.allCases.map { id in
+                SearchRequest(provider:SearchProvider(id:id) { _,_,_ in
+                    if id == failed { throw URLError(.timedOut) }
+                    if id == slow { try await Task.sleep(nanoseconds:100_000_000) }
+                    return page
+                },page:0)
+            }
+            await Discovery.run(requests,query:"Emma") { response in await replies.add(response) }
+            let values = await replies.values
+            let healthy = values.filter { (try? $0.result.get()) != nil }
+            precondition(values.count == 3 && healthy.count == 2 && healthy.last?.id == slow)
+            precondition(!healthy.contains { $0.id == failed })
+        }
+        print("PASS · Knaben filters, pagination, ranking, identity, preferences, rate limits and three isolated provider failures")
+    }
+
     static func main() async throws {
+        try await discovery()
         try await checkGroupedTransfer()
         let encoded = try Data(contentsOf:URL(fileURLWithPath:"Tests/Chapters.m4b.base64"))
         guard let fixture = Data(base64Encoded:encoded,options:.ignoreUnknownCharacters) else { fatalError("Bad fixture") }

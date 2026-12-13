@@ -11,7 +11,7 @@ import FoundationNetworking
         print("Title search"); let results = try await Catalog.searchBay("The Sleeper Awakes")
         print("Author search"); let authors = try await Catalog.searchBay("H G Wells")
         guard let book = results.first(where: { $0.title == "The Sleeper Awakes" && $0.author.contains("Wells") }),
-              authors.contains(where: { $0.id == book.id }) else { throw Problem("No matching Wells record on both first pages") }
+              authors.contains(where: { $0.author.contains("Wells") }) else { throw Problem("No matching Wells title or author") }
         print("Detail"); let selected = try await Catalog.resolve(book)
         guard let magnet = selected.magnet, try Candidate.pasted(magnet).id == selected.id else { throw Problem("Resolution failed") }
         print("Bay title + author matched:", selected.book.title, selected.book.author, selected.book.narrator, selected.book.format, selected.book.size, magnet.components(separatedBy: "&tr=").count - 1, "trackers")

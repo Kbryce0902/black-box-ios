@@ -26,6 +26,13 @@ struct Recording: Codable, Identifiable {
     var detail: URL?
     var torrentID: String?
     var tracks = [Track]()
+    var origin: String?
+    var seeds: Int?
+    var byteCount: Int?
+    var language: String?
+    var bitrate: Int?
+    var edition: String?
+    var chaptered: Bool?
 }
 
 struct Candidate: Codable, Identifiable {
@@ -76,15 +83,22 @@ extension String {
 
 enum Catalog {
     static let bay = "https://audiobookbay.lu"
-    static func get(_ url: URL) async throws -> Data {
-        for attempt in 0...2 {
-            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+    static func get(_ url: URL, timeout: TimeInterval = 20, retries: Int = 2) async throws -> Data {
+        let host = url.host ?? ""
+        for attempt in 0...retries {
+            try Task.checkCancellation()
+            try await Quota.shared.check(host)
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
             request.httpShouldHandleCookies = false
             let (data, response) = try await URLSession.shared.data(for: request)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             if code == 200 { return data }
             if code == 404 && url.host == "librivox.org" { return Data(#"{"books":[]}"#.utf8) }
-            guard attempt < 2, (500...504).contains(code) else { throw Problem("Source unavailable (HTTP \(code)).") }
+            if code == 429 {
+                let retry = (response as? HTTPURLResponse)?.value(forHTTPHeaderField:"Retry-After")
+                throw await Quota.shared.deferHost(host,retry:retry)
+            }
+            guard attempt < retries, (500...504).contains(code) else { throw Problem("Source unavailable (HTTP \(code)).") }
             try await Task.sleep(nanoseconds: UInt64(attempt + 1) * 1_000_000_000)
         }
         throw Problem("Source unavailable.")
@@ -108,7 +122,9 @@ enum Catalog {
             let body = match[3].plain
             return Recording(id: page.path, title: pieces.joined(separator: " - "), source: "AudioBook Bay",
                              author: author, format: body.firstGroup(#"Format:\s*([^\s/]+)"#),
-                             size: body.firstGroup(#"File Size:\s*([\d.,]+\s*[KMGT]i?B)"#), detail: page)
+                             size: body.firstGroup(#"File Size:\s*([\d.,]+\s*[KMGT]i?B)"#), detail: page,
+                             language:body.firstGroup(#"Language:\s*([A-Za-z]+)"#),
+                             bitrate:Int(body.firstGroup(#"Bitrate:\s*(\d+)"#)))
         }
         if books.isEmpty && html.range(of: "no posts|not found|no results|nothing found|sorry, but", options: [.regularExpression,.caseInsensitive]) == nil {
             throw Problem("AudioBook Bay returned an unreadable page. Try again or import a torrent.")
@@ -175,7 +191,7 @@ enum Catalog {
             }
             guard !id.isEmpty, !tracks.isEmpty else { return nil }
             return Recording(id: "lv-" + id, title: str(b["title"]).plain, source: "LibriVox", author: authors.joined(separator: ", "),
-                             narrator: voices.joined(separator: ", "), format: "MP3", tracks: tracks)
+                             narrator: voices.joined(separator: ", "), format: "MP3", tracks: tracks, language:str(b["language"]))
         }
     }
 }
