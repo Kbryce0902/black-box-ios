@@ -119,6 +119,9 @@ struct LibraryView: View {
     @AppStorage("library.grid") private var grid = true
     @State private var fixing:Candidate?
     @State private var selection:Candidate?
+    #if targetEnvironment(simulator) && DEBUG
+    @State private var checked = false
+    #endif
     @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder private func card(_ item:Candidate, size:CGFloat) -> some View {
         Button { selection = item } label: {
@@ -161,6 +164,14 @@ struct LibraryView: View {
                     }.listStyle(.plain)
                 }
             }
+            #if targetEnvironment(simulator) && DEBUG
+            .onAppear {
+                if !checked {
+                    checked = true
+                    Task { await verifyLibrary() }
+                }
+            }
+            #endif
             .navigationTitle("My Library")
             .toolbar {
                 ToolbarItem(placement:.topBarLeading) { HomeButton { player.goHome() } }
@@ -300,3 +311,73 @@ struct BookPage: View {
         .onAppear { if !player.isBookmarked(item.id) { dismiss() } }
     }
 }
+
+#if targetEnvironment(simulator) && DEBUG
+extension LibraryView {
+    @MainActor private func verifyLibrary() async {
+        guard ProcessInfo.processInfo.arguments.contains("--metadata-test") else { return }
+        let target = URL.documentsDirectory.appendingPathComponent("verification.txt")
+        func record(_ name:String) throws {
+            try name.write(to:target,atomically:true,encoding:.utf8)
+        }
+        func screen(_ name:String) async throws {
+            try await Task.sleep(nanoseconds:1_500_000_000)
+            try record(name)
+            let signal = URL.documentsDirectory.appendingPathComponent("snap-"+name)
+            for _ in 0..<120 {
+                if FileManager.default.fileExists(atPath:signal.path) { return }
+                try await Task.sleep(nanoseconds:200_000_000)
+            }
+            throw Problem("Screenshot timed out")
+        }
+        do {
+            for _ in 0..<540 {
+                if metadata.loaded && metadata.working.isEmpty { break }
+                try await Task.sleep(nanoseconds:200_000_000)
+            }
+            guard let first = player.bookmarks.first, player.bookmarks.count == 4,
+                  let last = player.bookmarks.last else { throw Problem("Missing old bookmarks") }
+            let prior = player.entries.first?.seconds
+            let count = player.bookmarks.filter { metadata.localArt($0.id) != nil }.count
+            grid = true
+            UserDefaults.standard.set("light",forKey:"appearance")
+            try await screen("grid")
+            selection = first
+            try await screen("details")
+            selection = nil
+            grid = false
+            UserDefaults.standard.set("dark",forKey:"appearance")
+            try await screen("list")
+            fixing = first
+            try await screen("editor")
+            fixing = nil
+            metadata.options.automatic = false
+            metadata.settingsChanged()
+            let id = last.id
+            let dir = ArtFiles.shared
+            let renderer = UIGraphicsImageRenderer(size:CGSize(width:200,height:300))
+            let image = renderer.image { c in UIColor.systemBlue.setFill(); c.fill(CGRect(x:0,y:0,width:200,height:300)) }
+            let data = image.pngData()!
+            let key = "art-test"
+            try await dir.save(data,as:key)
+            let fresh = ArtFiles()
+            guard let thumb = await fresh.picture(key,pixels:240),thumb.size.height == 240,thumb.size.width == 160 else { throw Problem("Offline thumbnail failed") }
+            if let candidate = metadata.notes[first.id]?.records.first {
+                await metadata.choose(candidate,book:last.book)
+                guard metadata.notes[id]?.pinned == candidate.id else { throw Problem("Manual selection was lost") }
+            }
+            metadata.edit(last.book,title:"Custom title",author:"Custom author",summary:"Personal description")
+            try await metadata.photo(data,id:id)
+            await metadata.clearArtwork()
+            try await Task.sleep(nanoseconds:800_000_000)
+            let saved = try await NoteFiles().load()
+            let custom = await ArtFiles().picture(ArtFiles.customKey(id),pixels:240)
+            let downloaded = await dir.exists(key)
+            guard !downloaded, custom != nil, saved[id]?.title == "Custom title",saved[id]?.author == "Custom author",
+                  saved[id]?.summary == "Personal description", player.entries.first?.seconds == prior,
+                  player.bookmarks.count == 4,metadata.usage == 0 else { throw Problem("Cache isolation failed") }
+            try record("PASS · 4 old bookmarks, \(count) live covers, local thumbnail, custom photo, edits, cache clearing and unchanged progress")
+        } catch { try? record("FAIL · "+error.localizedDescription) }
+    }
+}
+#endif

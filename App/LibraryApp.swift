@@ -10,7 +10,10 @@ import SwiftUI
             RootView().environmentObject(player).environmentObject(metadata)
                 .task(id:player.bookmarks.map(\.id)) { await metadata.sync(player.bookmarks) }
                 #if targetEnvironment(simulator) && DEBUG
-                .task { await player.simulatorCheck() }
+                .task {
+                    if ProcessInfo.processInfo.arguments.contains("--metadata-test") { player.tab = .library }
+                    else { await player.simulatorCheck() }
+                }
                 #endif
                 .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
                 .tint(Color(uiColor: UIColor { traits in

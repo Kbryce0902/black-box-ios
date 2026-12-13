@@ -155,7 +155,7 @@ enum BookMatch {
         if !x.series.isEmpty { score += 3 }
         if x.rating != nil { score += 1 }
         if !x.summary.isEmpty { score += 2 }
-        if q.author.isEmpty && !exactID && Discovery.words(title).count >= 3 { score += 17 }
+        if q.author.isEmpty && !exactID && Discovery.words(title).count >= 3 { score += 18 }
         return score
     }
     static func rank(_ values:[BookInfo], _ q:BookQuery) -> [BookInfo] {
@@ -226,7 +226,10 @@ struct BookDisplay {
         result.identifiers = all.flatMap(\.identifiers)
         info = result
         var covers = all.flatMap(\.covers)
-        if preferAudio, let audio { covers = audio.covers + covers }
+        if preferAudio, let audio, note.pinned == nil { covers = audio.covers + covers }
+        if !preferAudio && note.pinned == nil {
+            covers = all.filter { $0.provider != .audio }.flatMap(\.covers) + covers
+        }
         if let override = note.cover, let url = URL(string:override) { covers.insert(url,at:0) }
         var seen = Set<URL>()
         art = covers.filter { seen.insert($0).inserted }

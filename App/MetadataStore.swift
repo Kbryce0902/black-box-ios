@@ -116,6 +116,7 @@ actor NoteFiles {
     private var revisions = [String:UUID]()
     private var writing = 0
     private var loading = false
+    private var requestedGoogle = Set<String>()
     private let store = UserDefaults.standard
     init() {
         func enabled(_ key:String) -> Bool { store.object(forKey:key) == nil || store.bool(forKey:key) }
@@ -132,6 +133,7 @@ actor NoteFiles {
         for p in BookProvider.allCases { store.set(options.enabled.contains(p),forKey:p.key) }
         cancel()
         if !options.active.contains(.google) { google.removeAll() }
+        requestedGoogle.removeAll()
         if options.automatic { enqueue(Array(books.keys)) }
     }
     func display(_ book:Recording) -> BookDisplay {
@@ -167,6 +169,8 @@ actor NoteFiles {
             guard let n = notes[id] else { return true }
             if let date = n.retry { return date <= Date() }
             if n.checked == nil { return true }
+            if options.active.contains(.google) && !requestedGoogle.contains(id) &&
+                (n.pinned == nil || n.pinned?.hasPrefix("Google Books|") == true) { return true }
             if n.pinned != nil { return n.cached == nil && !n.custom && !n.pausedArt && options.pictures && !n.records.isEmpty }
             return n.checked!.timeIntervalSinceNow < -30*86400 || (n.cached == nil && options.pictures && !n.custom && !n.pausedArt && n.records.contains { !$0.covers.isEmpty })
         }
@@ -233,8 +237,10 @@ actor NoteFiles {
         let id = book.id, start = revisions[book.id]
         var note = notes[id] ?? Annotation()
         let pinned = note.pinned
-        let due = note.checked == nil || note.retry != nil || (note.checked?.timeIntervalSinceNow ?? 0) < -30*86400
+        let needGoogle = options.active.contains(.google) && !requestedGoogle.contains(id)
+        let due = needGoogle || note.checked == nil || note.retry != nil || (note.checked?.timeIntervalSinceNow ?? 0) < -30*86400
         var failed = false
+        if needGoogle { requestedGoogle.insert(id) }
         if (force || due) && pinned == nil {
             let result = await BookLookup.find(BookQuery(book),options:options)
             guard run == generation, start == revisions[id],books[id] != nil else { return }
@@ -297,6 +303,13 @@ actor NoteFiles {
             let delays:[TimeInterval] = [120,900,3600,86400]
             note.retry = Date().addingTimeInterval(delays[note.attempts-1])
         } else { note.attempts = 0 }
+        // Preserve edits that arrived while waiting for network or disk I/O.
+        if let updated = notes[id] {
+            note.title = updated.title
+            note.author = updated.author
+            note.summary = updated.summary
+            if updated.custom { note.custom = true; note.cached = nil }
+        }
         notes[id] = note
         persist()
     }
@@ -360,7 +373,6 @@ actor NoteFiles {
     }
     func photo(_ data:Data,id:String) async throws {
         try await ArtFiles.shared.save(data,as:ArtFiles.customKey(id))
-        revisions[id] = UUID()
         var n = notes[id] ?? Annotation()
         n.custom = true
         n.cached = nil

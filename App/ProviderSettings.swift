@@ -168,6 +168,7 @@ struct ProviderSettings: View {
                         for id in model.enabled { model.test(id) }
                     }.disabled(model.enabled.isEmpty || !model.checking.isEmpty || !model.busy.isEmpty)
                 }
+                MetadataControls()
             }
             .navigationTitle("Settings")
             .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { dismiss() } } }

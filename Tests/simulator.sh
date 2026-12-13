@@ -62,6 +62,33 @@ if [[ "$phase" == "appearance" ]]; then
   }
   screens --library-test --appearance-test light dark
   screens --provider-test --search-screens results settings
+elif [[ "$phase" == "metadata" ]]; then
+  mkdir -p Screens
+  python3 - "$dir" <<'PY'
+import pathlib,sys,json
+base=pathlib.Path(sys.argv[1]).parent/'Library'/'Application Support'
+base.mkdir(parents=True,exist_ok=True)
+rows=[('Project Hail Mary [B08G9PRS1K]','Andy Weir'),('The Enemy [B0036IN93I]','Charlie Higson'),('The Lightning Thief','Rick Riordan'),('Gone [B01M9C78A2]','Michael Grant')]
+data=[dict(book=dict(id='test-'+str(i),title=t,author=a,source='Knaben',narrator='',format='M4B',size='',tracks=[])) for i,(t,a) in enumerate(rows)]
+(base/'bookmarks.json').write_text(json.dumps(data))
+PY
+  rm -f "$dir/verification.txt" "$dir"/snap-*
+  xcrun simctl launch "$device" "$id" --metadata-test
+  for tag in grid details list editor PASS; do
+    for t in {1..145}; do
+      if grep -qs "^$tag" "$dir/verification.txt"; then break; fi
+      if grep -qs '^FAIL' "$dir/verification.txt"; then cat "$dir/verification.txt"; exit 1; fi
+      sleep 1
+    done
+    grep -q "^$tag" "$dir/verification.txt"
+    if [[ "$tag" != PASS ]]; then
+      xcrun simctl io "$device" screenshot "Screens/$tag.png"
+      touch "$dir/snap-$tag"
+    fi
+  done
+  cat "$dir/verification.txt"
+  echo
+  xcrun simctl terminate "$device" "$id" || true
 elif [[ "$phase" == "chapters" ]]; then
   run_check --collection
   run_check --chapters

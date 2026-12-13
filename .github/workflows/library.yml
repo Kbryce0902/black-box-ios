@@ -57,7 +57,11 @@ jobs:
       - name: Check light Search and dark My Library
         timeout-minutes: 3
         run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" appearance
+      - name: Check bookmark migration, metadata, artwork and offline storage
+        timeout-minutes: 5
+        run: bash Tests/simulator.sh "$RUNNER_TEMP/thelibrary" metadata
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
           name: SimulatorScreens
           path: Screens/

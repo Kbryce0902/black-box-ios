@@ -153,7 +153,51 @@ import FoundationNetworking
         print("PASS · Knaben filters, pagination, ranking, identity, preferences, rate limits and three isolated provider failures")
     }
 
+    static func metadataChecks() throws {
+        let example = Recording(id:"example",title:"The Enemy - Charlie Higson [Unabridged] [MP3] [64kbps]",source:"Knaben")
+        let q = BookQuery(example)
+        precondition(q.title == "The Enemy" && q.author == "Charlie Higson")
+        var test = example
+        test.title = "The Enemy (The Enemy #1) [ASIN B0036IN93I] [Narrated by Paul Whitehouse] [2010] [456 MB].m4b"
+        test.author = q.author
+        let a = BookQuery(test)
+        precondition(a.title == q.title && a.number == "1" && a.series == q.title && a.asin == "B0036IN93I")
+        precondition(a.year == "2010" && a.narrator == "Paul Whitehouse")
+        let primary = try Audnexus.parse(["title":q.title,"authors":[["name":q.author]],"asin":a.asin,"image":"https://m.media-amazon.com/art.jpg","narrators":[["name":a.narrator]],"runtimeLengthMin":90,"seriesPrimary":["name":"The Enemy","position":"1"]])
+        let fallback = OpenBooks.parse(["key":"/works/OL13W","title":"The Enemy (The Enemy #1)","author_name":["Charles Higson"],"cover_i":123])!
+        var wrong = primary
+        wrong.author = "Lee Child"
+        precondition(BookMatch.accepted([wrong,primary,fallback],a).map(\.ref) == [primary.ref,fallback.ref])
+        wrong = primary; wrong.number = "2"
+        precondition(BookMatch.accepted([wrong],a).isEmpty)
+        wrong = primary; wrong.narrator = "Someone Else"
+        precondition(BookMatch.accepted([wrong],a).isEmpty)
+        var vague = q; vague.author = ""
+        precondition(BookMatch.accepted([fallback],vague).isEmpty)
+        let g = GoogleBooks.parse(["id":"vol","volumeInfo":["title":a.title,"authors":[a.author],"description":"A sample.","averageRating":4.2,"imageLinks":["thumbnail":"http://books.google.com/test"]]])!
+        var n = Annotation(records:[primary,fallback])
+        let d = BookDisplay(book:test,note:n,google:g)
+        precondition(d.info.summary == "A sample." && d.info.narrator == a.narrator && d.info.duration == 5400)
+        precondition(d.art.first == primary.covers.first && d.ratingSource == "Google Books")
+        n.title = "My title"; n.author = "My author"; n.summary = "My notes"; n.custom = true
+        let roundtrip = try JSONDecoder().decode(Annotation.self,from:JSONEncoder().encode(n))
+        let updated = BookDisplay(book:test,note:roundtrip,google:g).info
+        precondition(updated.title == n.title && updated.author == n.author && updated.summary == n.summary && roundtrip.custom)
+        let old = #"[{"book":{"id":"id","source":"Knaben","title":"My book","author":"Author","size":"","format":"","narrator":"","tracks":[]}}]"#
+        let restored = try JSONDecoder().decode([Candidate].self,from:Data(old.utf8))
+        precondition(restored[0].book.audiobookASIN == nil)
+        var b = restored[0].book
+        b.tracks = [Track(id:"1",title:"Part one",duration:60),Track(id:"2",title:"Part two",duration:140)]
+        var e = Entry(book:b)
+        e.mark("2",40)
+        let position = BookProgress(b,entry:e,total:5400)
+        precondition(position.fraction == 0.5 && position.remaining == 100)
+        precondition(!BookHTTP.allowedArt(URL(string:"https://example.com/unsafe")!))
+        print("PASS · book normalization, ASIN, edition conflicts, uncertain match, provider merge, manual priority, old JSON and duration")
+    }
+
     static func main() async throws {
+        try metadataChecks()
         try await discovery()
         try await checkGroupedTransfer()
         let encoded = try Data(contentsOf:URL(fileURLWithPath:"Tests/Chapters.m4b.base64"))
