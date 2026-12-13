@@ -177,6 +177,7 @@ enum Knaben {
             book.bitrate = Int(evidence.firstGroup(#"\b(\d{2,3})\s*k(?:bps|b/s|b)\b"#))
             book.edition = evidence.firstGroup(#"\b(unabridged|abridged|complete|excerpt|sample)\b"#).lowercased()
             book.chaptered = evidence.range(of:#"(?i)\b(chapterized|chapterised|chaptered|embedded chapters|chapter markers|separate chapters|split by chapter)\b"#,options:.regularExpression) != nil
+            book.audiobookASIN = evidence.firstGroup(#"\b(?:ASIN\s*[:#-]?\s*|audible\.com/pd/[^\s]*/)(B0[A-Z0-9]{8})\b"#).uppercased().nonblank
             candidate.book = book
             items.append(candidate)
         }

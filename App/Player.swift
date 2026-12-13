@@ -166,6 +166,19 @@ import UIKit
         failure = nil
     }
 
+    func restart(_ item:Candidate) {
+        if current?.id == item.id { closePlayer() }
+        if let index = entries.firstIndex(where: { $0.id == item.id }) {
+            let old = entries[index]
+            var fresh = Entry(book:old.book)
+            fresh.individualTransfers = old.individualTransfers
+            fresh.trackID = old.book.tracks.first?.id ?? ""
+            entries[index] = fresh
+            write()
+        }
+        start(item)
+    }
+
     func start(_ candidate: Candidate) {
         if current?.id == candidate.id, current?.finished == false, failure == nil {
             tab = .player
@@ -241,7 +254,12 @@ import UIKit
                         throw Problem("No separate audio files found. An archive-only torrent needs a different recording.")
                     }
                     parent = transfer
-                    entry.book.tracks = files.map(\.track)
+                    let prior = entry.book.tracks
+                    entry.book.tracks = files.map { file in
+                        var track = file.track
+                        track.duration = prior.first { $0.id == track.id }?.duration
+                        return track
+                    }
                     if entry.book.source == "Magnet", let name = transfer.filename { entry.book.title = name }
                     let needsSelection = files.count > 1 && transfer.individualLink(for:files[0]) == nil
                     if needsSelection && !files.contains(where:{ String($0.id) == entry.trackID }) {
@@ -306,6 +324,7 @@ import UIKit
                 guard item.status == .readyToPlay else { throw Problem("Stream failed to load.") }
                 let length = item.duration.seconds
                 duration = length.isFinite && length > 0 ? length : (track.duration ?? 0)
+                if duration > 0 { current?.book.tracks[entry.index].duration = duration }
                 if elapsed > 0 {
                     if duration > 0 { elapsed = min(elapsed,max(0,duration-0.1)) }
                     let ok = await audio.seek(to: CMTime(seconds:elapsed,preferredTimescale:60000),toleranceBefore:.zero,toleranceAfter:.zero)

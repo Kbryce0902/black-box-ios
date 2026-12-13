@@ -7,14 +7,17 @@ enum Vault {
          kSecAttrService as String:(Bundle.main.bundleIdentifier ?? "TheLibrary") + ".realdebrid",
          kSecAttrAccount as String:"personal"]
     }
-    static func token() -> String {
+    static func token(books:Bool = false) -> String {
         var q = query
+        if books { q[kSecAttrService as String] = (Bundle.main.bundleIdentifier ?? "TheLibrary") + ".googlebooks" }
         q[kSecReturnData as String] = true
         var output: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &output) == errSecSuccess, let data = output as? Data else { return "" }
         return String(decoding: data, as: UTF8.self)
     }
-    static func set(_ token: String) throws {
+    static func set(_ token: String, books:Bool = false) throws {
+        var query = Self.query
+        if books { query[kSecAttrService as String] = (Bundle.main.bundleIdentifier ?? "TheLibrary") + ".googlebooks" }
         var status: OSStatus
         if token.isEmpty {
             status = SecItemDelete(query as CFDictionary)

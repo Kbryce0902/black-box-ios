@@ -33,6 +33,7 @@ struct Recording: Codable, Identifiable {
     var bitrate: Int?
     var edition: String?
     var chaptered: Bool?
+    var audiobookASIN: String?
 }
 
 struct Candidate: Codable, Identifiable {
@@ -160,6 +161,7 @@ enum Catalog {
                 uri += "&tr=" + row[1].plain.encoded
             }
         }
+        result.audiobookASIN = html.plain.firstGroup(#"\bASIN\s*[:#-]?\s*(B0[A-Z0-9]{8})\b"#).uppercased().nonblank
         result.id = try Candidate.pasted(uri).id
         return Candidate(book: result, magnet: uri)
     }

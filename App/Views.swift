@@ -88,47 +88,6 @@ struct MiniPlayer: View {
     }
 }
 
-struct LibraryView: View {
-    @EnvironmentObject private var player: Player
-    var body: some View {
-        NavigationStack {
-            List {
-                ForEach(player.bookmarks) { item in
-                    let entry = player.entries.first { $0.id == item.id }
-                    HStack(spacing:6) {
-                        Button { player.start(item) } label: {
-                            VStack(alignment:.leading,spacing:6) {
-                                BookRow(book:entry?.book ?? item.book)
-                                if let entry { ProgressLabel(entry:entry) }
-                                else { Label("Play",systemImage:"play.fill").font(.subheadline) }
-                            }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                        BookmarkButton(item:item).buttonStyle(.borderless)
-                    }.swipeActions {
-                        Button("Remove bookmark",role:.destructive) { player.toggleBookmark(item) }
-                    }
-                }
-            }
-            .overlay {
-                if player.bookmarks.isEmpty {
-                    ContentUnavailableView {
-                        Label("No bookmarks yet",systemImage:"bookmark")
-                    } description: {
-                        Text("Tap the bookmark on a recording or in the player to save it here.")
-                    } actions: {
-                        Button("Find a book") { player.goHome() }.buttonStyle(.borderedProminent)
-                    }
-                }
-            }
-            .navigationTitle("My Library")
-            .toolbar {
-                ToolbarItem(placement:.topBarLeading) { HomeButton { player.goHome() } }
-                ToolbarItem(placement:.topBarTrailing) { AppearanceMenu() }
-            }
-        }
-    }
-}
-
 struct ProgressLabel: View {
     let entry: Entry
     var body: some View {
