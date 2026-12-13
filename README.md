@@ -17,6 +17,12 @@ My Library contains only recordings you bookmark. Use the bookmark on a recordin
 
 When updating from an earlier build, install over the app using the same signing identity and bundle ID to keep the app’s data. Earlier listening positions remain under Search → Listening History. My Library starts empty until you bookmark a recording.
 
+## Collections and grouped links
+
+Open a collection again from Search → Listening History after updating. If the selected files outnumber the links, choose the file you want from the player. The app requests only that file in a separate Real-Debrid transfer and saves its ID for later. Each additional file you play may add one transfer to your Real-Debrid account. The app leaves the original collection intact. Keep that transfer available for the playlist. Switch files through Chapters → Tracks.
+
+When a service returns a usable link per selected file, playback follows the normal path. A torrent containing only archives, or an isolated file still returned as an archive or split into parts, requires another recording. No archive extraction runs on the phone.
+
 ## How it works
 
 The app talks directly to AudioBook Bay, LibriVox, the Internet Archive and Real-Debrid. It never joins a torrent swarm. Real-Debrid handles the transfer and returns playable links. Leave the app open while it prepares the initial link. Check a submitted transfer from Listening History or from My Library if bookmarked. A playable stream requires internet access, including when the screen is locked.
@@ -25,7 +31,7 @@ The Keychain holds the personal token on this device. Listening history, chapter
 
 ## Verification
 
-The GitHub Actions workflow builds an unsigned device IPA and runs an iOS 27 simulator playback and relaunch check. Simulator checks cover bookmarking, returning home during playback, chapter navigation, progress across launches and both appearance overrides. The streaming check tries live LibriVox and explicitly reports any fallback to a generated WAV. The short silent M4B test file has three embedded chapter markers. Simulator test hooks are excluded from release builds.
+The GitHub Actions workflow builds an unsigned device IPA and runs an iOS 27 simulator playback and relaunch check. Simulator checks cover grouped file selection with simulated Real-Debrid responses and a local M4B, bookmarking, returning home during playback, chapter navigation, progress across launches and both appearance overrides. The streaming check tries live LibriVox and explicitly reports any fallback to a generated WAV. The short silent M4B test file has three embedded chapter markers. Simulator test hooks are excluded from release builds.
 
 Run the deterministic API and storage tests with Swift 6.
 
