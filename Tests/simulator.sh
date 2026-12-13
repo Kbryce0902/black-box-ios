@@ -45,9 +45,10 @@ run_check() {
   grep -q '^PASS' "$dir/verification.txt"
 }
 if [[ "$phase" == "appearance" ]]; then
+  screens() {
   rm -f "$dir/verification.txt" "$dir/next-screen"
-  xcrun simctl launch "$device" "$id" --library-test --appearance-test
-  for style in light dark; do
+  xcrun simctl launch "$device" "$id" "$1" "$2"
+  for style in "$3" "$4"; do
     for i in {1..45}; do
       if grep -qs "^$style" "$dir/verification.txt"; then break; fi
       sleep 1
@@ -58,6 +59,9 @@ if [[ "$phase" == "appearance" ]]; then
     touch "$dir/next-screen"
   done
   xcrun simctl terminate "$device" "$id" || true
+  }
+  screens --library-test --appearance-test light dark
+  screens --provider-test --search-screens results settings
 elif [[ "$phase" == "chapters" ]]; then
   run_check --collection
   run_check --chapters

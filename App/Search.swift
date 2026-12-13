@@ -95,6 +95,13 @@ struct SearchView: View {
                     }.accessibilityLabel("Real-Debrid account")
                 }
             }
+            #if targetEnvironment(simulator) && DEBUG
+            .task {
+                if ProcessInfo.processInfo.arguments.contains("--provider-test") {
+                    await checkSearchScreens()
+                }
+            }
+            #endif
             .onChange(of:model.scope) { _,_ in if !model.term.isEmpty { lookup() } }
             .onChange(of:byAuthor) { _,_ in if !model.term.isEmpty { lookup() } }
             .sheet(isPresented:$settings,onDismiss:{
@@ -268,3 +275,39 @@ struct AccountView: View {
         }
     }
 }
+
+#if targetEnvironment(simulator) && DEBUG
+extension SearchView {
+    @MainActor private func checkSearchScreens() async {
+        let target = URL.documentsDirectory.appendingPathComponent("verification.txt")
+        let signal = URL.documentsDirectory.appendingPathComponent("next-screen")
+        func record(_ name:String) throws {
+            try name.write(to:target,atomically:true,encoding:.utf8)
+        }
+        do {
+            UserDefaults.standard.set("light",forKey:"appearance")
+            query = "Pride and Prejudice"
+            lookup()
+            for _ in 0..<125 {
+                if model.busy.isEmpty { break }
+                try await Task.sleep(nanoseconds:200_000_000)
+            }
+            try await Task.sleep(nanoseconds:1_000_000_000)
+            try record("results")
+            for _ in 0..<150 {
+                if FileManager.default.fileExists(atPath:signal.path) { break }
+                try await Task.sleep(nanoseconds:200_000_000)
+            }
+            UserDefaults.standard.set("dark",forKey:"appearance")
+            settings = true
+            for id in model.enabled { model.test(id) }
+            for _ in 0..<125 {
+                if model.checking.isEmpty { break }
+                try await Task.sleep(nanoseconds:200_000_000)
+            }
+            try await Task.sleep(nanoseconds:2_000_000_000)
+            try record("settings")
+        } catch { try? record("FAIL " + error.localizedDescription) }
+    }
+}
+#endif

@@ -88,7 +88,8 @@ enum Catalog {
         for attempt in 0...retries {
             try Task.checkCancellation()
             try await Quota.shared.check(host)
-            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+            request.timeoutInterval = timeout
             request.httpShouldHandleCookies = false
             let (data, response) = try await URLSession.shared.data(for: request)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0

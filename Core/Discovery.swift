@@ -73,7 +73,9 @@ struct SearchProvider: Sendable {
 struct Limited: LocalizedError {
     let until: Date
     var errorDescription: String? {
-        "Rate limited. Retry in \(max(1,Int(min(86400,ceil(until.timeIntervalSinceNow))))) seconds."
+        let delay = until.timeIntervalSinceNow
+        if delay > 86400 { return "Rate limited. Please try again later." }
+        return "Rate limited. Retry in \(max(1,Int(ceil(delay)))) seconds."
     }
     static func delay(_ header: String?) -> TimeInterval {
         if let header, let value = Double(header), value.isFinite { return max(1,value) }
