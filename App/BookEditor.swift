@@ -37,10 +37,12 @@ struct FixBook: View {
     @State private var found:String?
     @State private var restore = false
     @State private var initialized = false
+    @State private var original:BookInfo?
 
     private func populate() {
         let display = metadata.display(item.book)
         let q = BookQuery(item.book)
+        original = display.info
         title = display.info.title
         author = display.info.author
         summary = display.info.summary
@@ -173,7 +175,10 @@ struct FixBook: View {
                 ToolbarItem(placement:.cancellationAction) { Button("Close") { dismiss() } }
                 ToolbarItem(placement:.confirmationAction) {
                     Button("Save") {
-                        metadata.edit(item.book,title:title,author:author,summary:summary)
+                        let now = metadata.display(item.book).info
+                        metadata.edit(item.book,title:title == original?.title ? now.title : title,
+                                      author:author == original?.author ? now.author : author,
+                                      summary:summary == original?.summary ? now.summary : summary)
                         dismiss()
                     }.disabled(busy || title.neat.isEmpty || !metadata.loaded)
                 }

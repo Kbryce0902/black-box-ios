@@ -15,6 +15,21 @@ Tap the gear on Search to open Settings → Search Providers. All three are enab
 
 [Knaben v2](https://knaben.org/api/v2/) searches indexed release text in the audiobook category. Seed counts and edition details come from listings and can be incomplete. They cannot establish licensing or guarantee that Real-Debrid will return an audio file. Choose recordings you have permission to use. Searching or opening a result does not submit it to Real-Debrid.
 
+## Bookmark metadata and covers
+
+Open My Library and use the toolbar to switch between Grid and List. Select a book for details. Long-press it or use the pencil on the details page for Fix Match. Choose a result to set the displayed edition, or select Use cover only. Artwork changes save immediately. Save applies edited text. Restore Automatic Metadata removes the custom photo, selected match and edits for that bookmark and starts a fresh lookup.
+
+Open the gear on Search for Metadata & Artwork. Automatic lookup and cover downloads start enabled. Existing bookmarks are handled in the background while the app runs. The queue resumes on reopening. Refresh Missing Metadata retries incomplete records and restores cleared cover downloads. Photos are stored separately. To use a different audiobook edition, enter the book ASIN in Fix Match.
+
+The app sends title, author or identifiers directly to the selected services. Search results, magnets and Real-Debrid credentials are never forwarded as metadata payloads. Open Library and Audnexus need no account. Google Books is the preferred general source when a personal Books API key is saved in the iOS Keychain. This is optional. Restrict your key to the Books API and your installed iOS bundle. Google content is used online. Provider credits and links appear on details. You can report a metadata issue through Settings.
+
+Use the live metadata probe from the repository root. It queries public metadata only. It does not request recordings or use a Google key.
+
+~~~sh
+swiftc Core/*.swift Tests/MetadataLive.swift -o /tmp/library-metadata
+/tmp/library-metadata
+~~~
+
 ## Appearance and navigation
 
 Use the half-filled circle on Search or My Library to pick System, Light or Dark. The choice is saved on the phone. Back on a recording returns to your search results. Home clears the search and opens the start screen. The Player tab keeps playback accessible, even while a transfer is preparing. Tap the mini player to return, or use its X to stop playback and close it.
@@ -33,7 +48,7 @@ When a service returns a usable link per selected file, playback follows the nor
 
 The app talks directly to AudioBook Bay, Knaben, LibriVox, the Internet Archive and Real-Debrid. It never joins a torrent swarm. Real-Debrid handles the transfer and returns playable links. Leave the app open while it prepares the initial link. Check a submitted transfer from Listening History or from My Library if bookmarked. A playable stream requires internet access, including when the screen is locked.
 
-The Keychain holds the personal token on this device. Listening history, chapter positions, LibriVox URLs and Real-Debrid transfer IDs are saved in the app’s local Application Support folder. Expiring stream links are requested again as needed. Swipe left in My Library to remove a bookmark. The Real-Debrid transfer remains on your account. Disconnect removes the saved token. Removing the app can erase the local history.
+The Keychain holds the personal token on this device. Listening history, chapter positions, LibriVox URLs and Real-Debrid transfer IDs are saved in the app’s local Application Support folder. Expiring stream links are requested again as needed. Swipe left in the My Library list to remove a bookmark. The Real-Debrid transfer remains on your account. Disconnect removes the saved token. Removing the app can erase the local history.
 
 ## Verification
 

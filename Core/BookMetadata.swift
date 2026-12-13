@@ -29,7 +29,9 @@ struct BookQuery: Sendable {
     var asin:String
     var edition:String
     static func clean(_ raw:String) -> String {
-        raw.replacingRE(#"(?i)\b(?:https?://|www\.)\S+"#)
+        raw.replacingRE(#"_+"#)
+            .replacingRE(#"(?<=\p{L})\.(?=\p{L}{2,}\b)"#)
+            .replacingRE(#"(?i)\b(?:https?://|www\.)\S+"#)
             .replacingRE(#"(?i)\b(?:ASIN|ISBN(?:-1[03])?)\s*[:#-]?\s*(?:B0[A-Z0-9]{8}|[0-9][\d -]{8,18}[\dX])\b"#)
             .replacingRE(#"(?i)\bB0[A-Z0-9]{8}\b"#)
             .replacingRE(#"(?i)\b(?:\d+(?:[.,]\d+)?\s*(?:k(?:bit/s|bps|b/s|bs|hz)|[kmgt]i?b|bits?)|unabridged|abridged|audiobooks?|m4[ab]|mp3|flac|aac|opus|ogg|wav|aax|vbr|cbr|stereo|mono|rip|retail|web[- ]?dl|torrent|download|audiobookbay|libriVox|rartv|rargb|rarbg|yify|eztv|abb|english)\b"#)
@@ -130,6 +132,9 @@ enum BookMatch {
         if !q.author.isEmpty && !x.author.isEmpty && !authorFits(q.author,x.author) { return -50 }
         if !q.narrator.isEmpty && !x.narrator.isEmpty && !authorFits(q.narrator,x.narrator) { return -45 }
         if !q.edition.isEmpty && !x.edition.isEmpty && q.edition.lowercased() != x.edition.lowercased() { return -40 }
+        let extras = Set(Discovery.words(x.subtitle))
+        let companion = Set(["workbook","summary","analysis","companion","studyguide","abridgment"])
+        if !exactID && !extras.isDisjoint(with:companion) && Set(Discovery.words(q.title)).isDisjoint(with:companion) { return -35 }
         let title = q.searchTitle.keyWords
         let name = x.title.keyWords
         let full = (x.title+" "+x.subtitle).keyWords
@@ -199,8 +204,8 @@ struct BookDisplay {
     var sources:[BookInfo]
     var ratingSource:String?
     var art:[URL]
-    init(book:Recording,note:Annotation,google:BookInfo? = nil,preferAudio:Bool = true) {
-        let q = BookQuery(book)
+    init(book:Recording,note:Annotation,google:BookInfo? = nil,preferAudio:Bool = true,normalized:BookQuery? = nil) {
+        let q = normalized ?? BookQuery(book)
         var all = note.records
         if let google { all.insert(google,at:0) }
         if let pinned = note.pinned, let i = all.firstIndex(where:{$0.id == pinned}) { all.insert(all.remove(at:i),at:0) }
@@ -212,6 +217,11 @@ struct BookDisplay {
         var result = all.first ?? BookInfo(provider:.open,ref:"",title:q.title,author:q.author)
         result.title = note.title ?? first(\.title).nonblank ?? q.title
         result.author = note.author ?? first(\.author).nonblank ?? q.author
+        if note.author == nil && note.pinned == nil && audio == nil && !q.author.isEmpty &&
+            result.author.keyWords != q.author.keyWords && BookMatch.authorFits(q.author,result.author) &&
+            Discovery.words(q.author).count == Discovery.words(result.author).count {
+            result.author = q.author
+        }
         result.narrator = audio?.narrator.nonblank ?? q.narrator
         result.series = audio?.series.nonblank ?? first(\.series).nonblank ?? q.series
         result.number = all.first(where:{$0.series.keyWords == result.series.keyWords && !$0.number.isEmpty})?.number ?? q.number

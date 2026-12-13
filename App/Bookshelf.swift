@@ -332,23 +332,43 @@ extension LibraryView {
         }
         do {
             for _ in 0..<540 {
-                if metadata.loaded && metadata.working.isEmpty { break }
+                if metadata.loaded && metadata.working.isEmpty && player.bookmarks.allSatisfy({ metadata.notes[$0.id]?.checked != nil }) { break }
                 try await Task.sleep(nanoseconds:200_000_000)
             }
-            guard let first = player.bookmarks.first, player.bookmarks.count == 4,
+            guard player.bookmarks.count == 4,
                   let last = player.bookmarks.last else { throw Problem("Missing old bookmarks") }
             let prior = player.entries.first?.seconds
             let count = player.bookmarks.filter { metadata.localArt($0.id) != nil }.count
+            guard count > 0, let chosen = player.bookmarks.first(where:{metadata.localArt($0.id) != nil}) else {
+                throw Problem("No migrated artwork · " + metadata.status.values.joined(separator:", "))
+            }
+            if !ProcessInfo.processInfo.arguments.contains("--reopen-covers") {
+                for _ in 0..<30 {
+                    let saved = try await NoteFiles().load()
+                    if player.bookmarks.filter({saved[$0.id]?.cached != nil}).count == count { break }
+                    try await Task.sleep(nanoseconds:200_000_000)
+                }
+                metadata.options.automatic = false
+                metadata.settingsChanged()
+                try record("MIGRATED · \(count) covers for \(player.bookmarks.count) old bookmarks")
+                return
+            }
+            guard !metadata.options.automatic, metadata.working.isEmpty else { throw Problem("Offline test attempted a lookup") }
+            let reader = ArtFiles()
+            for item in player.bookmarks {
+                guard let cached = metadata.localArt(item.id) else { continue }
+                guard await reader.picture(cached,pixels:540) != nil else { throw Problem("Missing downloaded cover after relaunch") }
+            }
             grid = true
             UserDefaults.standard.set("light",forKey:"appearance")
             try await screen("grid")
-            selection = first
+            selection = chosen
             try await screen("details")
             selection = nil
             grid = false
             UserDefaults.standard.set("dark",forKey:"appearance")
             try await screen("list")
-            fixing = first
+            fixing = chosen
             try await screen("editor")
             fixing = nil
             metadata.options.automatic = false
@@ -362,7 +382,8 @@ extension LibraryView {
             try await dir.save(data,as:key)
             let fresh = ArtFiles()
             guard let thumb = await fresh.picture(key,pixels:240),thumb.size.height == 240,thumb.size.width == 160 else { throw Problem("Offline thumbnail failed") }
-            if let candidate = metadata.notes[first.id]?.records.first {
+            guard let candidate = metadata.notes[chosen.id]?.records.first else { throw Problem("Missing migrated edition") }
+            do {
                 await metadata.choose(candidate,book:last.book)
                 guard metadata.notes[id]?.pinned == candidate.id else { throw Problem("Manual selection was lost") }
             }
@@ -376,7 +397,7 @@ extension LibraryView {
             guard !downloaded, custom != nil, saved[id]?.title == "Custom title",saved[id]?.author == "Custom author",
                   saved[id]?.summary == "Personal description", player.entries.first?.seconds == prior,
                   player.bookmarks.count == 4,metadata.usage == 0 else { throw Problem("Cache isolation failed") }
-            try record("PASS · 4 old bookmarks, \(count) live covers, local thumbnail, custom photo, edits, cache clearing and unchanged progress")
+            try record("PASS · 4 old bookmarks, \(count) live covers after offline relaunch, match selection, local thumbnail, custom photo, edits, cache clearing and unchanged progress")
         } catch { try? record("FAIL · "+error.localizedDescription) }
     }
 }

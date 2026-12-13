@@ -7,3 +7,5 @@ Reviewed Google Books public-data identification, terms, branding and caching, A
 Checkpoint 2 · Normalization, confidence gates, provider requests, rate handling, editable sidecars, asynchronous migration and bounded ImageIO processing implemented. Captured six real ASIN responses and inspected edition covers. SwiftUI integration and simulator validation next.
 
 Checkpoint 3 · Initial device build passed. Live Swift lookups matched all six named titles with known ASINs and returned chapters, narrator and artwork. Repeated author values in Open Library now collapse. Tests added for normalization, conflict rejection, manual precedence and time calculation. iOS migration and appearance run pending.
+
+Checkpoint 4 · Release candidate passed playback and cache isolation. Screenshot timing initially captured the queue before work started. New test waits for lookup completion, terminates the app and checks downloaded covers from disk with automatic lookups disabled. General and ASIN probes plus injected failure checks passed. See Tests/MetadataLive.swift for a repeatable multi-provider probe.

@@ -74,6 +74,16 @@ data=[dict(book=dict(id='test-'+str(i),title=t,author=a,source='Knaben',narrator
 PY
   rm -f "$dir/verification.txt" "$dir"/snap-*
   xcrun simctl launch "$device" "$id" --metadata-test
+  for t in {1..145}; do
+    if grep -qs '^MIGRATED' "$dir/verification.txt"; then break; fi
+    if grep -qs '^FAIL' "$dir/verification.txt"; then cat "$dir/verification.txt"; exit 1; fi
+    sleep 1
+  done
+  grep '^MIGRATED' "$dir/verification.txt"
+  echo
+  xcrun simctl terminate "$device" "$id"
+  rm -f "$dir/verification.txt"
+  xcrun simctl launch "$device" "$id" --metadata-test --reopen-covers
   for tag in grid details list editor PASS; do
     for t in {1..145}; do
       if grep -qs "^$tag" "$dir/verification.txt"; then break; fi

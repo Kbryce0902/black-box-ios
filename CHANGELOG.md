@@ -1,5 +1,16 @@
 # The Library release notes
 
+## 0.4.0 · build 7
+
+- My Library now opens in a two-column cover grid. Use the toolbar to switch to a list. Your preference stays on this iPhone.
+- Bookmarks trigger background lookups. Existing bookmarks are checked automatically. No new account is needed. Open Library works by title and author, Audnexus by audiobook ASIN, and Google Books with an optional API key.
+- Open a bookmark to see its description, credits, series, rating source, duration and chapters where available. Play, resume or restart without changing the original source.
+- Use Fix Match from the details page or a long press to search editions, choose artwork, import a photo or edit the displayed title, author and summary.
+- Search → Settings → Metadata & Artwork controls providers, automatic downloads and refresh. Clearing downloaded covers preserves your photos and edits.
+- Listening progress uses known track durations. When some lengths are missing, the library shows track-based progress and omits an unavailable remaining time.
+
+Sign this update with the existing team and installed bundle ID. Install over the existing app to retain local data.
+
 ## 0.3.0 · build 6
 
 - Added Knaben v2 audiobook search with adult and unsafe results excluded by default. The app also checks categories, reported safety flags and magnet identities on the device.

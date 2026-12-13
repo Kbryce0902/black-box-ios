@@ -108,6 +108,7 @@ actor NoteFiles {
     @Published var options = LookupOptions()
     private let disk = NoteFiles()
     private var books = [String:Recording]()
+    private var normalized = [String:BookQuery]()
     private var queue = [String]()
     private var forced = Set<String>()
     private var worker:Task<Void,Never>?
@@ -137,7 +138,9 @@ actor NoteFiles {
         if options.automatic { enqueue(Array(books.keys)) }
     }
     func display(_ book:Recording) -> BookDisplay {
-        BookDisplay(book:book,note:notes[book.id] ?? Annotation(),google:google[book.id],preferAudio:options.preferAudio)
+        let query = normalized[book.id] ?? BookQuery(book)
+        normalized[book.id] = query
+        return BookDisplay(book:book,note:notes[book.id] ?? Annotation(),google:google[book.id],preferAudio:options.preferAudio,normalized:query)
     }
     func localArt(_ id:String) -> String? {
         guard let note = notes[id] else { return nil }
@@ -146,6 +149,7 @@ actor NoteFiles {
     }
     func sync(_ items:[Candidate]) async {
         books = Dictionary(items.map { ($0.id,$0.book) },uniquingKeysWith:{first,_ in first})
+        normalized = normalized.filter { books[$0.key] != nil }
         if !loaded {
             guard !loading else { return }
             loading = true
@@ -160,8 +164,8 @@ actor NoteFiles {
             if notes[id]?.edits == false { notes[id] = nil }
         }
         if !removed.isEmpty { persist() }
-        if worker == nil { await tidy() }
         resume()
+        if worker == nil { await tidy() }
     }
     func resume() {
         guard loaded, options.automatic else { return }
@@ -280,10 +284,17 @@ actor NoteFiles {
             note.checked = Date()
         }
         guard run == generation,start == revisions[id],books[id] != nil else { return }
+        if let latest = notes[id] {
+            note.title = latest.title; note.author = latest.author; note.summary = latest.summary
+            note.custom = latest.custom
+        }
+        // Show text immediately. An interrupted image download resumes on next launch.
+        notes[id] = note
         let display = BookDisplay(book:book,note:note,google:google[id],preferAudio:options.preferAudio)
         if options.pictures && !note.custom && !note.pausedArt {
             let urls = display.art.filter { url in
-                !BookHTTP.googleArt(url) && options.active.contains(url.host == "covers.openlibrary.org" ? .open : .audio)
+                if let fixed = note.cover, url.absoluteString != fixed { return false }
+                return !BookHTTP.googleArt(url) && options.active.contains(url.host == "covers.openlibrary.org" ? .open : .audio)
             }
             var success = false
             for url in urls.prefix(3) {
