@@ -1,3 +1,13 @@
+# The Library 0.4.1 · build 8 · background-audio checkpoint
+
+User reports audio stops a few seconds after locking the phone inside Monolith (iOS 27.2.1). The 0.4.0 IPA checksum matches the prior release and contains UIBackgroundModes audio; Monolith main also declares audio when composed. The crash/suspension cause is not confirmed without the device analytics report. Do not claim a missing permission. Preserve com.kbryce.thelibrary, original provider and source resolution code, all book/metadata/Keychain identities and guest container data.
+
+Changes: explicitly use AVPlayer audiovisualBackgroundPlaybackPolicy continuesIfPossible; disable non-audio video tracks; restore the spoken-audio playback session when starting/resuming; persist progress on lock/background without pausing, with a slower background save interval and after-first-unlock file protection for shelf.json. No silent audio or indefinite task workaround. Lifecycle logging emits only state/rate, not URL or credentials. Simulator test exercises the app's callbacks, not an actual physical lock.
+
+Device verification: import the new IPA into Monolith as Update (not separate copy); begin an existing bookmark, lock for at least 60 seconds, play/pause and seek via lock-screen controls, let a chapter change, unlock and confirm progress. If still stopping, collect the matching .ips crash or termination report from iOS Analytics Data for Monolith/LiveContainer/TheLibrary, plus whether Monolith returned to its library or TheLibrary simply paused. Do not clear or reinstall Monolith. If needed compare standalone in-place build with the hosted app.
+
+---
+
 # The Library 0.4.0 · build 7
 
 Install over 0.3.0 with the same Personal Signer team and installed bundle ID. The unsigned bundle remains `com.kbryce.thelibrary`. Removing the existing app can erase its data.

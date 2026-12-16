@@ -100,6 +100,7 @@ PY
   echo
   xcrun simctl terminate "$device" "$id" || true
 elif [[ "$phase" == "chapters" ]]; then
+  run_check --background-audio
   run_check --collection
   run_check --chapters
   run_check --resume

@@ -19,6 +19,36 @@ extension Player {
             throw Problem("Timed out · " + status)
         }
         do {
+            if args.contains("--background-audio") {
+                let url = URL.documentsDirectory.appendingPathComponent("sample.wav")
+                let tracks = [Track(id:"1",title:"First chapter",direct:url), Track(id:"2",title:"Second chapter",direct:url)]
+                let fixture = Candidate(book:Recording(id:"background-audio-test",title:"Background audio fixture",source:"LibriVox",tracks:tracks))
+                start(fixture)
+                try await waitForPlayback()
+                guard backgroundAudioConfigured else { throw Problem("Background audio policy or session is incorrect") }
+                goHome()
+                sceneChanged(background:false,active:false)
+                sceneChanged(background:true,active:false)
+                let before = elapsed
+                try await Task.sleep(nanoseconds:7_000_000_000)
+                guard playing, ready, elapsed > before+4, failure == nil else { throw Problem("Playback stopped during background lifecycle") }
+                // Crossing a chapter boundary should preserve the session and start the next track.
+                seek(39)
+                for _ in 0..<120 {
+                    if current?.trackID == "2" && ready && playing && elapsed > 0.25 { break }
+                    try await Task.sleep(nanoseconds:200_000_000)
+                }
+                guard current?.trackID == "2", ready, playing, backgroundAudioConfigured else { throw Problem("Background chapter transition failed: " + status) }
+                sceneChanged(background:false,active:true)
+                pause()
+                guard !playing else { throw Problem("Pause failed") }
+                play()
+                try await Task.sleep(nanoseconds:1_500_000_000)
+                guard playing, ready else { throw Problem("Resume failed") }
+                closePlayer()
+                record("PASS · playback policy, audio session, lifecycle callbacks, track transition, pause and resume")
+                return
+            }
             if args.contains("--collection") {
                 let settings = CatalogSearch()
                 settings.set(.knaben,enabled:false)

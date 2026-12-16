@@ -1,5 +1,11 @@
 # The Library release notes
 
+## 0.4.1 · build 8
+
+- Explicit background continuation for the audiobook AVPlayer, including recordings with cover-art video tracks. Retain audio session and rate across scene changes.
+- Protect listening-progress writes so they remain available after first unlock, and reduce periodic disk traffic while backgrounded.
+- Added simulator checks for the audio session, background policy, lifecycle callbacks, chapter transitions and pause/resume. Actual locked-screen behavior inside Monolith remains a device test.
+
 ## 0.4.0 · build 7
 
 - My Library now opens in a two-column cover grid. Use the toolbar to switch to a list. Your preference stays on this iPhone.

@@ -245,7 +245,13 @@ struct Shelf {
     }
     func write(_ entries: [Entry]) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(entries).write(to: url, options: .atomic)
+        // Progress is personal app data, not credentials. Keep it accessible
+        // while locked after the user has unlocked the phone once.
+        #if os(iOS)
+        try JSONEncoder().encode(entries).write(to:url,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try JSONEncoder().encode(entries).write(to:url,options:.atomic)
+        #endif
     }
 }
 

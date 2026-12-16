@@ -3,6 +3,7 @@ import Combine
 import AVFoundation
 import MediaPlayer
 import UIKit
+import OSLog
 
 @MainActor final class Player: ObservableObject {
     @Published private(set) var entries: [Entry] = []
@@ -32,7 +33,44 @@ import UIKit
     @Published var connected = !Vault.token().isEmpty
 
     private let shelf = Shelf(url: URL.applicationSupportDirectory.appendingPathComponent("shelf.json"))
-    private var audio = AVPlayer()
+    private static let log = Logger(subsystem:"com.kbryce.thelibrary",category:"Playback")
+    // Keep the audio engine app-scoped, including after an AVPlayer failure.
+    private static func makeAudio() -> AVPlayer {
+        let player = AVPlayer()
+        player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+        return player
+    }
+    private var audio = Player.makeAudio()
+    private var inBackground = false
+
+    private func activateAudioSession() throws {
+        let session = AVAudioSession.sharedInstance()
+        if session.category != .playback || session.mode != .spokenAudio {
+            try session.setCategory(.playback,mode:.spokenAudio)
+        }
+        try session.setActive(true)
+        audio.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+    }
+
+    // Scene changes are not media interruptions. Preserve the player's rate and
+    // session across Lock Screen, Home, Control Center and app switching.
+    func sceneChanged(background: Bool, active: Bool) {
+        inBackground = background
+        Self.log.info("Scene background=\(background) active=\(active) playing=\(self.playing) rate=\(self.audio.rate)")
+        if !active {
+            save()
+        } else if ready {
+            publish()
+        }
+    }
+
+    #if targetEnvironment(simulator) && DEBUG
+    var backgroundAudioConfigured: Bool {
+        audio.audiovisualBackgroundPlaybackPolicy == .continuesIfPossible &&
+        AVAudioSession.sharedInstance().category == .playback &&
+        AVAudioSession.sharedInstance().mode == .spokenAudio
+    }
+    #endif
     private var load: Task<Void,Never>?
     private var chapters: Task<Void,Never>?
     private var events = Set<AnyCancellable>()
@@ -66,6 +104,7 @@ import UIKit
             .sink { [weak self] note in
                 guard let self, let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
                 if type == AVAudioSession.InterruptionType.began.rawValue {
+                    Self.log.info("Audio interruption began; playing=\(self.playing)")
                     self.resumeAfterInterruption = self.playing
                     self.pause()
                 } else {
@@ -77,6 +116,8 @@ import UIKit
         nc.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main)
             .sink { [weak self] note in
                 if (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+                    Self.log.info("Audio output disconnected")
+                    self?.resumeAfterInterruption = false
                     self?.pause()
                 }
             }.store(in:&events)
@@ -156,7 +197,7 @@ import UIKit
         monitoring?.cancel()
         audio.pause()
         audio.replaceCurrentItem(with:nil)
-        if audio.status == .failed { audio = AVPlayer() }
+        if audio.status == .failed { audio = Self.makeAudio() }
         playing = false
         ready = false
         choosingFile = false
@@ -309,9 +350,7 @@ import UIKit
                 else { throw Problem("This chapter has no link.") }
                 try Task.checkCancellation()
                 status = "Opening audio…"
-                let session = AVAudioSession.sharedInstance()
-                try session.setCategory(.playback, mode:.spokenAudio)
-                try session.setActive(true)
+                try activateAudioSession()
                 let asset = AVURLAsset(url:url)
                 let item = AVPlayerItem(asset:asset)
                 item.audioTimePitchAlgorithm = .timeDomain
@@ -322,6 +361,11 @@ import UIKit
                     try await Task.sleep(nanoseconds:100_000_000)
                 }
                 guard item.status == .readyToPlay else { throw Problem("Stream failed to load.") }
+                // Audiobook containers sometimes include a cover-art video track.
+                // This is an audio player: don't let a visual track dictate lock-screen playback.
+                for track in item.tracks where track.assetTrack?.mediaType == .video {
+                    track.isEnabled = false
+                }
                 let length = item.duration.seconds
                 duration = length.isFinite && length > 0 ? length : (track.duration ?? 0)
                 if duration > 0 { current?.book.tracks[entry.index].duration = duration }
@@ -385,7 +429,7 @@ import UIKit
                     self.elapsed = value
                     self.lastMoved = Date()
                     if Date().timeIntervalSince(self.openedAt) > 30 { self.renewed = false }
-                    if abs(value-self.lastSave) >= 2 { self.save() }
+                    if abs(value-self.lastSave) >= (self.inBackground ? 5 : 2) { self.save() }
                     if prior != self.markerIndex { self.publish(); self.save() }
                     self.status = "Playing"
                 } else if Date().timeIntervalSince(self.lastMoved) > 25 { self.recover(); return }
@@ -404,7 +448,7 @@ import UIKit
     }
     func play() {
         guard ready else { return }
-        do { try AVAudioSession.sharedInstance().setActive(true) }
+        do { try activateAudioSession() }
         catch { failure = error.localizedDescription; return }
         lastMoved = Date()
         playing = true
