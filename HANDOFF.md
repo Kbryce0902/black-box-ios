@@ -1,4 +1,4 @@
-# The Library 0.4.1 · build 8 · background-audio checkpoint
+# The Library 0.4.1 · build 8 · background-audio candidate
 
 User reports audio stops a few seconds after locking the phone inside Monolith (iOS 27.2.1). The 0.4.0 IPA checksum matches the prior release and contains UIBackgroundModes audio; Monolith main also declares audio when composed. The crash/suspension cause is not confirmed without the device analytics report. Do not claim a missing permission. Preserve com.kbryce.thelibrary, original provider and source resolution code, all book/metadata/Keychain identities and guest container data.
 
@@ -67,3 +67,10 @@ Both jobs passed. The iPhone 18 Pro Max simulator on iOS 27.2 ran the following 
 - Edition data depends on the source. A search listing can omit its ASIN, and an ASIN for one edition cannot prove the torrent contains that performance. Missing fields, noisy filenames, series bundles and similarly named titles can require Fix Match. Prioritize extending identifier detection and adding more multilingual matching fixtures.
 - A real Personal Signer upgrade, Keychain persistence on the physical phone, the system Photos chooser, cellular and Bluetooth playback, lock-screen controls and an authenticated Real-Debrid session remain device checks. Simulator automation drives the same model and UI with test data. Custom artwork was imported through the image-processing path with generated image bytes.
 - For a device smoke test, install in place. Check an existing bookmark and resume it. Open Fix Match, pick a photo and edit the summary. Reopen offline, clear the artwork cache, then check that edits and progress remain. Use Refresh Missing Metadata to refill downloaded covers.
+
+
+## 0.4.1 delivery verification
+
+The owner confirmed the lock-screen controls appear and disappear, reopening Monolith returns to its library, and no matching crash report was found. Verified the exact unsigned Monolith 1.0.3 package SHA-256 54c599f01bfb909a2dbd6b2b658cee1f2c851d1405d8c10f1f7ab83a1fb1bd77 declares audio and does not set UIApplicationExitsOnSuspend. No host changes were made.
+
+[Device build 49778411232](https://github.com/Kbryce0902/black-box-ios/actions/runs/49778411232) used the standard Intel macOS runner and Xcode 26.6 because the Xcode 27 pool was queued. Catalog, transfers and progress checks passed. IPA compile and upload passed. The iOS 27 simulator playback job was still queued at delivery; actual hosted device behavior remains unverified. Artifact ZIP matched GitHub SHA-256 9376b5b553c7969aed1e27115e9d9f4d417eb1b58b77f0762e51fc12cb9413c7. IPA: 949653 bytes, unsigned arm64 iPhoneOS, Info.plist confirms 0.4.1/build 8, audio, and original bundle ID. SHA-256 263f0f4fda7f9b034a6bd89f65964bfa43f481e9ba53f9f372035d7af6a5bd38. Saved to TheLibrary! in ChatGPT Library.
